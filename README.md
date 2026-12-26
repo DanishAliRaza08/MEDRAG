@@ -173,10 +173,13 @@ the same code base still imports and tests on a CPU-only machine.
 
 * Offline harness, retrieval on two gold sets, synthetic-image ablations and the real-mode pilot on real chest X-rays
   are in [docs/results/](docs/results/README.md).
-* **Real-mode pilot** (Qwen2.5-VL-3B on CPU, 12 IU X-ray studies): ungrounded-claim rate **0.28** for the full system
-  vs **0.38** single-pass vs **1.00** without retrieval, so grounding and self-verification work as designed. Finding F1
-  is low (0.11) because the small CPU vision model over-calls findings; the release gate correctly blocks this
-  configuration. The thesis run should use the 7B model on GPU.
+* **Real mode, 20 real chest X-rays, CPU**: finding F1 **0.41**, ungrounded-claim rate **0.07** for the full system, 0.10
+  single-pass and 0.85 without retrieval. Both release gates pass. On the 12 studies of the first pilot, F1 rose from
+  0.11 to 0.50 and the ungrounded rate fell from 0.28 to 0.06.
+* **Image reading** on all 150 real chest X-rays: F1 0.44, normal/abnormal accuracy 0.79 (always "normal": 0.71).
+  Held-out test AUROC: diabetic retinopathy 0.99, glaucoma 0.91, breast carcinoma 0.79.
+* These are small technical evaluations, not clinical results. "Verified" means that a draft is grounded in its sources,
+  not that it is correct. The thesis run should use the 7B model on a GPU with all 150 studies.
 * Slides: [docs/MedRAG_Process.pptx](docs/MedRAG_Process.pptx). Full file-by-file documentation:
   [docs/MedRAG_Project_Documentation.pdf](docs/MedRAG_Project_Documentation.pdf).
 

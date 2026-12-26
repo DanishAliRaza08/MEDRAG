@@ -19,7 +19,8 @@
 | 6 | Ingestion and system build | **Done**: complete system, CI, offline + real mode |
 | 6b | Real-mode bring-up: Qwen2.5-VL, BGE-M3, bge-reranker-v2-m3, BiomedCLIP, NLI verifier | **Done and validated on CPU** (built-in `medrag llm-server`); vLLM/GPU path ready in docker-compose |
 | 6c | Real knowledge base and real images | **Done**: 31 curated CC BY PubMed Central reviews/guidelines; PDF/TXT importer for licensed NICE/WHO/local guidelines; 150 real IU X-ray studies with radiologist reports |
-| 7 | Gold sets, experiments on all ablations, expert review of a sample of drafts | Gold sets built (sample, PMC, IU X-ray labels); **real-mode pilot done** (docs/results); clinician review sheet generated; **full-scale GPU run + clinician ratings: next** |
+| 6d | Trained image classifiers (X-ray, fundus, histopathology) tested on held-out real images; claim-level self-correction; production accounts | **Done** (docs/results) |
+| 7 | Gold sets, experiments on all ablations, expert review of a sample of drafts | Gold sets built (sample, PMC, IU X-ray labels); **real-mode evaluation on 20 studies done, both release gates pass** (docs/results); clinician review sheet generated; **full-scale GPU run + clinician ratings: next** |
 | 8–11 | Thesis presentation, write-up, editing, submission | Write-up in parallel |
 
 ## What only the student / supervisor can do
@@ -34,6 +35,10 @@
 5. **Validate the developer-annotated gold sets** (`data/gold/retrieval_gold_pmc.json`) with a clinician.
 
 ## Known limitations / next engineering steps
+
+* Pneumothorax and pulmonary nodules are not assessed: public training images were too few for a reliable head. MIMIC-CXR
+  would provide enough.
+* Fundus and histopathology classifiers are tested as classifiers; complete drafts were only evaluated on chest X-rays.
 
 * CPU real mode uses the 3B VLM and is slow (minutes per study); thesis numbers should come from the 7B model on GPU.
 * The report labeller is rule-based (CheXpert-style); a learned labeller (e.g. CheXbert) would give tighter
