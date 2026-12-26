@@ -24,8 +24,8 @@ from typing import Protocol
 import numpy as np
 from PIL import Image
 
+from ..accel import fast_inference
 from .analysis import Finding
-from .encoder import inference_mode
 from .vlm import NORMAL_CONCEPT
 
 HEADS_DIR = Path(__file__).resolve().parent / "heads"
@@ -104,8 +104,7 @@ class XrvFeatures:  # pragma: no cover - requires model weights
             self._models = [xrv.models.DenseNet(weights=w).eval() for w in self.weights]
         x = torch.from_numpy(np.stack([self._pixels(i) for i in images]))
         out = []
-        no_grad, bf16 = inference_mode()
-        with no_grad, bf16:
+        with fast_inference():
             for m in self._models:
                 logits = m.classifier(m.features2(x)).float().numpy()  # raw logits, before the op-point normalisation
                 out.append(logits[:, [i for i, name in enumerate(m.pathologies) if name]])

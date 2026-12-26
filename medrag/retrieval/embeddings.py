@@ -12,6 +12,7 @@ from typing import Protocol
 
 import numpy as np
 
+from ..accel import fast_inference
 from ..textutils import content_terms
 
 
@@ -70,4 +71,5 @@ class BGEM3Embedder:  # pragma: no cover - requires model weights
 
     def embed(self, texts: list[str]) -> np.ndarray:
         model = self._load()
-        return np.asarray(model.encode(texts, normalize_embeddings=True), dtype=np.float32)
+        with fast_inference():
+            return np.asarray(model.encode(texts, normalize_embeddings=True), dtype=np.float32)
