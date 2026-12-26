@@ -151,6 +151,9 @@ class MedRAGAgent:
             st.log("error", stage="draft", error=str(e)[:200])
             st.draft = Draft([Claim(f.text, "findings", [], f.concept, "image") for f in st.findings],
                              "Drafting failed; image findings only. Requires clinician review.", "error")
+        limitation = getattr(self.vlm, "limitation", None)
+        if st.needs_image and limitation and (note := limitation(st.modality or "")):
+            st.draft.summary = f"{st.draft.summary} {note}".strip()
         st.log("draft", iteration=st.iterations, claims=len(st.draft.claims), generator=st.draft.generator,
                **({"kept": len(kept), "revised": len(rejected)} if revise else {}))
         return "verify"

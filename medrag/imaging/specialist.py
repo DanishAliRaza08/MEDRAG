@@ -163,6 +163,10 @@ class SpecialistClassifier:
     def concepts(self, modality: str) -> list[str]:
         return list(self.heads[modality]["concepts"]) if self.supports(modality) else []
 
+    def not_assessed(self, modality: str) -> list[str]:
+        """Findings a head was tried for but is too unreliable to use."""
+        return sorted(c for c, m in self.heads.get(modality, {}).get("metrics", {}).items() if not m["shipped"])
+
     def threshold(self, modality: str, concept: str) -> float:
         return float(self.heads[modality]["concepts"][concept]["threshold"])
 
@@ -222,6 +226,11 @@ class SpecialistVLM:
         self.name = (vlm.name + "+" if vlm else "") + classifier.name
         self.last_disagreements: list[str] = []
         self.last_error: str = ""
+
+    def limitation(self, modality: str) -> str:
+        """Shown in every report summary, so that silence about a finding is never read as its absence."""
+        missing = self.classifier.not_assessed(modality)
+        return f"Not reliably assessed on this image: {', '.join(missing)}." if missing else ""
 
     @staticmethod
     def _matches(f: Finding, concept: str) -> bool:

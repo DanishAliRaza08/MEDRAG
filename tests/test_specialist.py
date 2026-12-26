@@ -142,3 +142,13 @@ def test_breakhis_split_is_by_patient_and_class():
     test = breakhis_test_patients(patients)
     assert sum(p[0] == "b" for p in test) == 7 and sum(p[0] == "m" for p in test) == 14
     assert test == breakhis_test_patients(patients)
+
+
+def test_report_summary_names_findings_that_were_not_assessed(pipeline):
+    s = Settings(mode="offline", kb_dirs=[ROOT_DIR / "data" / "knowledge_base"])
+    n = len(json.loads((HEADS_DIR / "xray.json").read_text())["mean"])
+    vlm = SpecialistVLM(SpecialistClassifier({"xray": FixedFeatures(np.zeros(n))}))
+    st = MedRAGAgent(pipeline, s, vlm=vlm).run("review", modality="xray", image_png=PNG)
+    assert "Not reliably assessed on this image: nodule, pneumothorax." in st.draft.summary
+    text_only = MedRAGAgent(pipeline, s, vlm=vlm).run("review", modality="xray")
+    assert "Not reliably assessed" not in text_only.draft.summary
