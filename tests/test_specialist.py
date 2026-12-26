@@ -14,7 +14,6 @@ from medrag.imaging.analysis import Finding
 from medrag.imaging.specialist import (
     FINDING_TEXT,
     HEADS_DIR,
-    NORMAL_FINDING,
     SpecialistClassifier,
     SpecialistVLM,
     optic_disc_box,
@@ -110,16 +109,22 @@ def test_finding_texts_are_read_back_by_the_evaluation_labeller():
     for concept, text in FINDING_TEXT.items():
         labels = label_report(text)
         assert [c for c, v in labels.items() if v] == ([concept] if concept in labels else [])
-    assert not any(label_report(NORMAL_FINDING["xray"][0]).values())
+
+
+def test_normal_result_says_what_was_assessed_and_reads_as_normal(tmp_path):
+    f = classifier(tmp_path, [-1, -1]).describe(PNG, "xray")[0]
+    assert "cardiomegaly or pleural effusion" in f.text and "only these findings were assessed" in f.text
+    assert not any(label_report(f.text).values())
 
 
 @pytest.mark.parametrize("modality", ["xray", "fundus", "histopathology"])
 def test_shipped_heads_are_complete(modality):
     h = json.loads((HEADS_DIR / f"{modality}.json").read_text())
     assert h["concepts"] and set(h["concepts"]) <= set(FINDING_TEXT)
-    for name, c in h["concepts"].items():
+    for c in h["concepts"].values():
         assert len(c["coef"]) == len(h["mean"]) == len(h["scale"]) and 0 < c["threshold"] < 1
-        assert h["metrics"][name]["test"]["auroc"] > 0.7  # a head that cannot discriminate must not be shipped
+    # a head that cannot discriminate must not be shipped
+    assert {c for c, m in h["metrics"].items() if m["cv_auroc"] >= 0.70} == set(h["concepts"])
 
 
 def test_optic_disc_is_inside_the_crop():

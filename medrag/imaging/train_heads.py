@@ -7,6 +7,8 @@ Rules that keep the reported numbers honest:
 * **Same input as production.** Every image passes through MedRAG's de-identification first.
 * **Thresholds from training data.** The regularisation strength and the decision threshold of each head come from
   cross-validation inside the training split; the test split is scored once, at the end.
+* **Weak heads are not shipped.** A finding whose cross-validated AUROC is below ``MIN_CV_AUROC`` keeps its metrics in
+  the file, but gets no head: the system then says it did not assess that finding instead of guessing.
 """
 
 from __future__ import annotations
@@ -32,6 +34,8 @@ APTOS_SHARDS = (0, 1, 2, 3, 5, 9, 11, 13, 15, 17, 20, 21)
 APTOS_NO_DR = 2  # class index of "No DR"
 REFUGE_REPO = "jiayuanz3/REFUGE"
 BREAKHIS_REPO = "hirundo-io/BreaKHis-original"
+
+MIN_CV_AUROC = 0.70
 
 # (group id, split, {concept: 0/1, or absent if unknown}, raw image bytes)
 Sample = tuple[str, str, dict[str, int], bytes]
@@ -222,9 +226,12 @@ def train(modality: str, data: dict, log=print) -> tuple[dict, dict]:
                 best = (auc, C, best_threshold(y[a], p))
         auc, C, thr = best
         model = LogisticRegression(C=C, max_iter=2000).fit(Z[a], y[a])
-        heads["concepts"][concept] = {"coef": [round(float(v), 6) for v in model.coef_[0]],
-                                      "intercept": round(float(model.intercept_[0]), 6), "threshold": round(thr, 4)}
-        metrics[concept] = {"cv_auroc": round(float(auc), 4), "C": C, "threshold": round(thr, 4),
+        if auc >= MIN_CV_AUROC:
+            heads["concepts"][concept] = {"coef": [round(float(v), 6) for v in model.coef_[0]],
+                                          "intercept": round(float(model.intercept_[0]), 6),
+                                          "threshold": round(thr, 4)}
+        metrics[concept] = {"shipped": bool(auc >= MIN_CV_AUROC),
+                            "cv_auroc": round(float(auc), 4), "C": C, "threshold": round(thr, 4),
                             "train_n": int(a.sum()), "train_positives": int(y[a].sum()),
                             "test": _scores(y[b], model.predict_proba(Z[b])[:, 1], thr)}
         log(f"  {modality}/{concept}: {metrics[concept]}", flush=True)

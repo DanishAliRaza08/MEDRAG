@@ -26,6 +26,7 @@ from PIL import Image
 
 from .analysis import Finding
 from .encoder import inference_mode
+from .vlm import NORMAL_CONCEPT
 
 HEADS_DIR = Path(__file__).resolve().parent / "heads"
 XRV_WEIGHTS = ("densenet121-res224-chex", "densenet121-res224-nih", "densenet121-res224-pc")
@@ -41,11 +42,6 @@ FINDING_TEXT = {
     "diabetic retinopathy": "Retinal changes suggestive of diabetic retinopathy.",
     "glaucoma": "Optic disc appearance suspicious for glaucoma.",
     "carcinoma": "Histological appearances suspicious for carcinoma.",
-}
-NORMAL_FINDING = {
-    "xray": ("No abnormality detected by the chest radiograph classifiers.", "normal chest radiograph"),
-    "fundus": ("No abnormality detected by the fundus classifiers.", "normal fundus"),
-    "histopathology": ("No features of malignancy detected by the histopathology classifier.", "benign tissue"),
 }
 
 
@@ -188,7 +184,10 @@ class SpecialistClassifier:
         if pos:
             return [Finding(FINDING_TEXT.get(c, f"Appearances suggestive of {c}."), c, "", round(p, 3))
                     for p, c in pos]
-        text, concept = NORMAL_FINDING.get(modality, ("No abnormality detected.", "normal"))
+        assessed = sorted(probs)
+        listed = " or ".join(filter(None, [", ".join(assessed[:-1]), *assessed[-1:]]))
+        text = f"No {listed} detected by the {self.name} classifiers; only these findings were assessed."
+        concept = NORMAL_CONCEPT.get(modality, "normal")
         return [Finding(text, concept, "", round(1 - max(probs.values(), default=0.0), 3))]
 
 
@@ -245,7 +244,7 @@ class SpecialistVLM:
             # the classifiers still stand, but the agent must not present a degraded run as verified
             self.last_error = f"vision-language model failed: {e}"
             return spec
-        normal = NORMAL_FINDING.get(modality, ("", "normal"))[1]
+        normal = NORMAL_CONCEPT.get(modality, "normal")
         positive = {f.concept: f for f in spec if f.concept != normal}
         extra = []
         for f in vlm:
