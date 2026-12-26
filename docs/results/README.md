@@ -4,7 +4,8 @@
 |---|---|
 | `offline_synthetic.*` | Offline mode (deterministic stand-ins): retrieval on both gold sets + synthetic-image ablations. Harness check. |
 | `offline_standin_iu_xray.*` | Offline heuristic "VLM" on 12 real IU X-rays: the baseline that real mode must beat. |
-| `real_mode_v2_iu_xray.*` | **Real mode, current system**: specialist classifiers + Qwen2.5-VL-3B, claim-level self-correction, 20 real IU X-ray studies, all four variants. |
+| `real_mode_v3_iu_xray.*` | **Real mode, current system** (46 articles), full variant only, same 20 studies. The grounding gate **fails**. |
+| `real_mode_v2_iu_xray.*` | Real mode with 31 articles: specialist classifiers + Qwen2.5-VL-3B, claim-level self-correction, 20 real IU X-ray studies, all four variants. |
 | [`image_reading.md`](image_reading.md) | Classifier accuracy per finding on held-out X-ray, fundus and histopathology images. |
 | `vision_*.json` | Image reading alone on IU X-ray: VLM only vs classifiers (same 40 studies), and classifiers on all 150. |
 | `real_mode_cpu_iu_xray.*` | First real-mode pilot (November, VLM only): BGE-M3, bge-reranker-v2-m3, Qwen2.5-VL-3B (CPU, built-in server), NLI verifier v2, 12 real IU X-ray studies, all four variants. |
@@ -12,9 +13,25 @@
 Reproduce: see docs/EVALUATION.md. Per-case outputs (which quote the radiologists' reports) and the clinician review
 sheet are written to `eval_results/` locally and are not committed.
 
-## Reading the current real-mode results
+## Current status: the grounding gate fails
 
-| Same 12 pilot studies | Pilot (November) | Current system |
+| Full system, same 20 studies | 31 articles (v2) | 46 articles (v3, current) |
+|---|---|---|
+| Finding F1 | 0.41 | 0.41 |
+| Ungrounded-claim rate (gate: 0.10 or less) | 0.07, pass | **0.17, fail** |
+| Verified drafts | 18/20 | 16/20 |
+
+* Sixteen drafts are unaffected. All eight rejected claims are in four drafts that report **atelectasis**; two of them
+  had passed before. The model writes that the collapsed lung "becomes filled with fluid or mucus" and the verifier
+  rejects it. The knowledge base has no article that explains atelectasis on chest radiographs, and no suitable CC BY
+  review was found.
+* The rejected claims are flagged and the drafts are marked `needs_review`, as designed.
+* With 20 studies, two changed drafts move the rate by 0.10. Neither 0.07 nor 0.17 is a precise estimate.
+* The three ablation variants were not repeated with 46 articles, so compare variants only within v2.
+
+## Reading the comparison of variants (v2, 31 articles)
+
+| Same 12 pilot studies | Pilot (November) | v2 |
 |---|---|---|
 | Finding F1 | 0.11 | 0.50 |
 | Ungrounded-claim rate | 0.28 | 0.06 |

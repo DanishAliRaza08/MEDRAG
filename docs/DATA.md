@@ -40,5 +40,6 @@ doing so would breach the owners' agreements and could invalidate ethics approva
 ## Gaps that more data did not close
 
 * Pneumothorax, nodule and tuberculosis detection is still too unreliable to use ([results](results/image_reading.md)).
+* Atelectasis on chest radiographs: no suitable CC BY review was found. This is why the grounding gate currently fails.
 * Hypertensive retinopathy: no suitable CC BY clinical review was found in PubMed Central.
 * Histopathology covers breast and colorectal tissue only.

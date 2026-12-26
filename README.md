@@ -173,9 +173,11 @@ the same code base still imports and tests on a CPU-only machine.
 
 * Offline harness, retrieval on two gold sets, synthetic-image ablations and the real-mode pilot on real chest X-rays
   are in [docs/results/](docs/results/README.md).
-* **Real mode, 20 real chest X-rays, CPU**: finding F1 **0.41**, ungrounded-claim rate **0.07** for the full system, 0.10
-  single-pass and 0.85 without retrieval. Both release gates pass. On the 12 studies of the first pilot, F1 rose from
-  0.11 to 0.50 and the ungrounded rate fell from 0.28 to 0.06.
+* **Real mode, 20 real chest X-rays, CPU**: finding F1 **0.41**, ungrounded-claim rate **0.17**. The grounding release gate
+  (0.10 or less) **fails**: four drafts about atelectasis contain claims that the knowledge base does not support. The
+  retrieval gate passes.
+* **Comparison of variants** (same studies, before the knowledge base grew from 31 to 46 articles): ungrounded rate 0.07 for
+  the full system, 0.10 single-pass, 0.85 without retrieval. See [docs/results](docs/results/README.md).
 * **Image reading** on all 150 real chest X-rays: F1 0.44, normal/abnormal accuracy 0.79 (always "normal": 0.71).
   Held-out test AUROC: diabetic retinopathy 0.97 (0.87 and 0.90 on two other
   collections), glaucoma 0.91, macular degeneration 0.93, breast carcinoma 0.79, colorectal carcinoma 0.99.
