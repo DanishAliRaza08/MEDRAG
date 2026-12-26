@@ -114,7 +114,8 @@ def _ocr_boxes(img: Image.Image) -> list[tuple[int, int, int, int]]:
     return boxes  # pragma: no cover
 
 
-def deidentify_image(data: bytes, use_ocr: bool = True) -> ImageDeidResult:
+def deidentify_pixels(data: bytes, use_ocr: bool = True) -> tuple[Image.Image, list, list[str], bool]:
+    """(clean image, masked regions, metadata removed, OCR used), before the image is encoded again."""
     img, removed = _load(data)
     img = img.convert("RGB") if img.mode not in ("L", "RGB") else img
     arr = np.array(img)
@@ -128,7 +129,11 @@ def deidentify_image(data: bytes, use_ocr: bool = True) -> ImageDeidResult:
     for x0, y0, x1, y1 in ocr_boxes:  # pragma: no cover
         arr[max(0, y0) : y1, max(0, x0) : x1] = 0
         regions.append((x0, y0, x1, y1))
-    clean = Image.fromarray(arr, img.mode)  # fresh image object: no metadata carried over
+    return Image.fromarray(arr), regions, removed, bool(ocr_boxes)  # fresh image object: no metadata carried over
+
+
+def deidentify_image(data: bytes, use_ocr: bool = True) -> ImageDeidResult:
+    clean, regions, removed, ocr_used = deidentify_pixels(data, use_ocr)
     buf = io.BytesIO()
     clean.save(buf, format="PNG")
-    return ImageDeidResult(buf.getvalue(), clean.width, clean.height, regions, removed, bool(ocr_boxes))
+    return ImageDeidResult(buf.getvalue(), clean.width, clean.height, regions, removed, ocr_used)

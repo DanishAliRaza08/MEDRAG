@@ -139,12 +139,10 @@ DATA_NAMES = {"xray": "IU X-ray (Open-i)", "fundus": "APTOS 2019 + REFUGE", "his
 
 def _prepare(sample: Sample) -> Sample:
     """De-identify, then shrink to what the encoders need (runs in worker processes)."""
-    from PIL import Image
-
-    from ..deid import deidentify_image
+    from ..deid.image import deidentify_pixels
 
     group, split, labels, raw = sample
-    img = standardise(Image.open(io.BytesIO(deidentify_image(raw, use_ocr=False).png)))
+    img = standardise(deidentify_pixels(raw, use_ocr=False)[0])
     buf = io.BytesIO()
     img.save(buf, format="PNG", compress_level=1)
     return group, split, labels, buf.getvalue()
@@ -197,10 +195,13 @@ def _scores(y: np.ndarray, p: np.ndarray, thr: float) -> dict:
 
 def train(modality: str, data: dict, log=print) -> tuple[dict, dict]:
     """Fit one head per concept. Returns (heads to store, test metrics)."""
+    import warnings
+
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import roc_auc_score
     from sklearn.model_selection import StratifiedGroupKFold, cross_val_predict
 
+    warnings.filterwarnings("ignore", category=FutureWarning, module="sklearn")  # C= is being renamed to alpha=
     X, splits, labels, groups = data["X"], data["splits"], data["labels"], data["groups"]
     tr = splits == "train"
     mean, scale = X[tr].mean(0), X[tr].std(0) + 1e-6
@@ -213,7 +214,7 @@ def train(modality: str, data: dict, log=print) -> tuple[dict, dict]:
         a, b = tr & known, (splits == "test") & known
         cv = StratifiedGroupKFold(5, shuffle=True, random_state=0)
         best = None
-        for C in (1e-4, 1e-3, 1e-2, 1e-1):
+        for C in (1e-4, 1e-3, 1e-2, 1e-1, 1, 10):
             model = LogisticRegression(C=C, max_iter=2000)
             p = cross_val_predict(model, Z[a], y[a], groups=groups[a], cv=cv, method="predict_proba")[:, 1]
             auc = roc_auc_score(y[a], p)
