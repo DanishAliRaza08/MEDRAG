@@ -7,6 +7,7 @@ Rules that keep the reported numbers honest:
 * **Same input as production.** Every image passes through MedRAG's de-identification first.
 * **Thresholds from training data.** The regularisation strength and the decision threshold of each head come from
   cross-validation inside the training split; the test split is scored once, at the end.
+* **Tested on other hospitals.** Heads are also scored on collections they were not trained on (``external``).
 * **Weak heads are not shipped.** A finding whose cross-validated AUROC is below ``MIN_CV_AUROC`` keeps its metrics in
   the file, but gets no head: the system then says it did not assess that finding instead of guessing.
 """
@@ -19,12 +20,14 @@ import json
 import re
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 from itertools import islice
 from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
 
+from . import open_datasets as od
 from .specialist import HEADS_DIR, build_extractor, standardise
 
 IU_REPO = "MLforHealthcare/Indiana_University_Chest_X-ray_Collection"
@@ -137,8 +140,48 @@ def breakhis_test_patients(patients: set[tuple[str, int]], fraction: float = 0.3
     return out
 
 
-DATASETS = {"xray": iter_iu_xray, "fundus": iter_fundus, "histopathology": iter_breakhis}
-DATA_NAMES = {"xray": "IU X-ray (Open-i)", "fundus": "APTOS 2019 + REFUGE", "histopathology": "BreaKHis"}
+DATASETS = {"xray": iter_iu_xray, "fundus": iter_fundus, "histopathology": iter_breakhis,
+            "xray_nih": od.iter_nih, "xray_tb": od.iter_tb, "fundus_rfmid": od.iter_rfmid,
+            "fundus_idrid": od.iter_idrid, "histopathology_nct": od.iter_nct}
+DATA_NAMES = {"xray": "IU X-ray (Open-i), NIH ChestX-ray14, Shenzhen + Montgomery",
+              "fundus": "APTOS 2019, REFUGE, RFMiD, IDRiD", "histopathology": "BreaKHis, NCT-CRC-HE / CRC-VAL-HE"}
+
+
+@dataclass(frozen=True)
+class ExtraHead:
+    """A head trained on more than the main collection of its modality. Collections are (cache name, split) pairs."""
+
+    concept: str
+    train: tuple[tuple[str, str], ...]
+    test: tuple[str, str]
+    external: tuple[tuple[str, str], ...] = ()
+    label: str = ""  # label name in the data, if it differs from the concept
+    control: tuple[str, str] | None = None  # other-source images: the threshold keeps 95% of them negative
+    validate: tuple[str, str] | None = None  # other-source labelled images: AUROC must reach MIN_CV_AUROC there too
+    without_nih: bool = False  # do not use the network that was itself trained on the NIH images
+    domain: str = ""
+
+
+EXTRA_HEADS = {
+    "xray": (
+        ExtraHead("pneumothorax", (("xray_nih", "nih-train"),), ("xray_nih", "nih-test"), (("xray", "test"),),
+                  validate=("xray", "train"), without_nih=True),
+        ExtraHead("nodule", (("xray_nih", "nih-train"),), ("xray_nih", "nih-test"), (("xray", "test"),),
+                  validate=("xray", "train"), without_nih=True),
+        ExtraHead("tuberculosis", (("xray_tb", "shenzhen"),), ("xray_tb", "montgomery"), control=("xray", "train"),
+                  validate=("xray_tb", "montgomery")),
+    ),
+    "fundus": (
+        ExtraHead("diabetic retinopathy", (("fundus", "train"), ("fundus_rfmid", "rfmid-train")), ("fundus", "test"),
+                  (("fundus_rfmid", "rfmid-test"), ("fundus_idrid", "idrid"))),
+        ExtraHead("age-related macular degeneration", (("fundus_rfmid", "rfmid-train"),),
+                  ("fundus_rfmid", "rfmid-test"), control=("fundus", "train")),
+    ),
+    "histopathology": (
+        ExtraHead("colorectal carcinoma", (("histopathology_nct", "nct-train"),), ("histopathology_nct", "crc-val"),
+                  label="carcinoma", domain="colorectal"),
+    ),
+}
 
 
 def _prepare(sample: Sample) -> Sample:
@@ -240,6 +283,98 @@ def train(modality: str, data: dict, log=print) -> tuple[dict, dict]:
     return heads, metrics
 
 
+def _nih_columns(n: int) -> np.ndarray:
+    """Feature columns that come from the DenseNet trained on NIH ChestX-ray14."""
+    import torchxrayvision as xrv
+
+    from .specialist import XRV_WEIGHTS
+
+    owner = [w for w in XRV_WEIGHTS for name in xrv.models.DenseNet(weights=w).pathologies if name]
+    if len(owner) != n:
+        raise ValueError("feature layout changed")
+    return np.array([w.endswith("-nih") for w in owner])
+
+
+def train_extra(spec: ExtraHead, data: dict[str, dict], heads: dict, log=print) -> dict:
+    """Fit one ExtraHead on the standardised features of the modality, add it to ``heads`` and return its metrics."""
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import roc_auc_score
+    from sklearn.model_selection import StratifiedGroupKFold, cross_val_predict
+
+    label = spec.label or spec.concept
+    mean, scale = np.array(heads["mean"]), np.array(heads["scale"])
+    keep = ~_nih_columns(len(mean)) if spec.without_nih else np.ones(len(mean), bool)
+
+    def part(where: tuple[str, str], labelled: bool = True):
+        d = data[where[0]]
+        rows = d["splits"] == where[1]
+        if labelled:
+            rows &= np.array([label in y for y in d["labels"]])
+        y = np.array([y.get(label, 0) for y, r in zip(d["labels"], rows, strict=True) if r])
+        return (d["X"][rows] - mean) / scale * keep, y, d["groups"][rows]
+
+    parts = [part(w) for w in spec.train]
+    Z, y, groups = (np.concatenate([p[i] for p in parts]) for i in range(3))
+    source = np.concatenate([np.full(len(p[1]), i) for i, p in enumerate(parts)])
+    best = None
+    for C in (1e-4, 1e-3, 1e-2, 1e-1, 1, 10):
+        p = cross_val_predict(LogisticRegression(C=C, max_iter=2000), Z, y, groups=groups, method="predict_proba",
+                              cv=StratifiedGroupKFold(5, shuffle=True, random_state=0))[:, 1]
+        # averaged over the sources, so that telling the sources apart is not rewarded
+        auc = float(np.mean([roc_auc_score(y[source == i], p[source == i]) for i in range(len(parts))]))
+        if best is None or auc > best[0]:
+            best = (auc, C, best_threshold(y, p))
+    auc, C, thr = best
+    model = LogisticRegression(C=C, max_iter=2000).fit(Z, y)
+
+    def prob(z):
+        return model.predict_proba(z)[:, 1]
+
+    m = {"shipped": auc >= MIN_CV_AUROC, "cv_auroc": round(auc, 4), "C": C, "train_n": len(y),
+         "train_positives": int(y.sum()), "trained_on": [s for _, s in spec.train]}
+    if spec.control:
+        thr = max(thr, float(np.quantile(prob(part(spec.control, labelled=False)[0]), 0.95)))
+    if spec.validate:
+        z, yv, _ = part(spec.validate)
+        m["validation_auroc"] = round(float(roc_auc_score(yv, prob(z))), 4)
+        m["shipped"] = m["shipped"] and m["validation_auroc"] >= MIN_CV_AUROC
+    m["threshold"] = round(thr, 4)
+    z, yt, _ = part(spec.test)
+    m["test"] = {"set": spec.test[1], **_scores(yt, prob(z), thr)}
+    m["external"] = {}
+    for where in spec.external:
+        z, yt, _ = part(where)
+        m["external"][where[1] if where[1] != "test" else "iu-xray-test"] = _scores(yt, prob(z), thr)
+    heads["concepts"].pop(spec.concept, None)
+    if m["shipped"]:
+        heads["concepts"][spec.concept] = {"coef": [round(float(v), 6) for v in model.coef_[0]],
+                                           "intercept": round(float(model.intercept_[0]), 6),
+                                           "threshold": m["threshold"],
+                                           **({"domain": spec.domain} if spec.domain else {})}
+    log(f"  extra/{spec.concept}: {m}", flush=True)
+    return m
+
+
+def train_router(data: dict[str, dict], heads: dict) -> dict:
+    """Breast or colorectal tissue? Each carcinoma head is only valid for the tissue it was trained on."""
+    from sklearn.linear_model import LogisticRegression
+
+    mean, scale = np.array(heads["mean"]), np.array(heads["scale"])
+
+    def z(name, split):
+        return (data[name]["X"][data[name]["splits"] == split] - mean) / scale
+
+    a, b = z("histopathology", "train"), z("histopathology_nct", "nct-train")
+    model = LogisticRegression(C=0.01, max_iter=2000, class_weight="balanced").fit(
+        np.concatenate([a, b]), np.r_[np.zeros(len(a)), np.ones(len(b))])
+    heads["concepts"]["carcinoma"]["domain"] = "breast"
+    heads["router"] = {"domains": ["breast", "colorectal"], "coef": [round(float(v), 6) for v in model.coef_[0]],
+                       "intercept": round(float(model.intercept_[0]), 6)}
+    breast, colorectal = model.predict(z("histopathology", "test")), model.predict(z("histopathology_nct", "crc-val"))
+    return {"breast_test_accuracy": round(float((breast == 0).mean()), 4),
+            "colorectal_test_accuracy": round(float((colorectal == 1).mean()), 4)}
+
+
 def run(modalities, cache: Path, out_dir: Path = HEADS_DIR, image_encoder: str | None = None, log=print) -> dict:
     from ..config import get_settings
     from .encoder import BiomedCLIPEncoder
@@ -250,8 +385,15 @@ def run(modalities, cache: Path, out_dir: Path = HEADS_DIR, image_encoder: str |
     for modality in modalities:
         extractor = build_extractor(modality, clip)
         heads, metrics = train(modality, extract(modality, extractor, cache, log=log), log=log)
+        data = {modality: extract(modality, extractor, cache, log=log)}
+        for spec in EXTRA_HEADS.get(modality, ()):
+            for name, _ in (*spec.train, spec.test, *spec.external):
+                if name not in data:
+                    data[name] = extract(name, extractor, cache, log=log)
+            metrics[spec.concept] = train_extra(spec, data, heads, log=log)
+        router = train_router(data, heads) if modality == "histopathology" else None
         meta = {"modality": modality, "data": DATA_NAMES[modality],
-                "features": extractor.description, "metrics": metrics}
+                "features": extractor.description, "metrics": metrics, **({"routing": router} if router else {})}
         (out_dir / f"{modality}.json").write_text(json.dumps({**meta, **heads}) + "\n")
         results[modality] = meta
     return results

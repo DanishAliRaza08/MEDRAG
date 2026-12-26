@@ -73,7 +73,7 @@ def test_committed_pmc_corpus_is_cc_by_and_attributed():
     assert all("creativecommons.org/licenses/by/" in m["license_url"] for m in manifest)
     attribution = (folder / "ATTRIBUTION.md").read_text()
     assert all(f"PMC{m['pmcid']}" in attribution for m in manifest)
-    assert {m["modality"] for m in manifest} == {"xray", "fundus", "histopathology"}
+    assert {m["modality"] for m in manifest} == {"xray", "fundus", "histopathology", "general"}
 
 
 def test_pmc_gold_set_answers_are_in_the_relevant_articles():

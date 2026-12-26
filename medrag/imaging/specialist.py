@@ -42,6 +42,9 @@ FINDING_TEXT = {
     "diabetic retinopathy": "Retinal changes suggestive of diabetic retinopathy.",
     "glaucoma": "Optic disc appearance suspicious for glaucoma.",
     "carcinoma": "Histological appearances suspicious for carcinoma.",
+    "colorectal carcinoma": "Histological appearances suspicious for colorectal adenocarcinoma.",
+    "tuberculosis": "Appearances suspicious for pulmonary tuberculosis.",
+    "age-related macular degeneration": "Macular changes suggestive of age-related macular degeneration.",
 }
 
 
@@ -174,8 +177,13 @@ class SpecialistClassifier:
             return {}
         h = self.heads[modality]
         x = (self.extractors[modality].features(image_png) - np.asarray(h["mean"])) / np.asarray(h["scale"])
+        domain = None
+        if router := h.get("router"):  # e.g. breast or colorectal tissue: only the matching heads are valid
+            domain = router["domains"][int(np.dot(x, np.asarray(router["coef"])) + router["intercept"] > 0)]
         out = {}
         for concept, c in h["concepts"].items():
+            if domain and c.get("domain", domain) != domain:
+                continue
             z = float(np.dot(x, np.asarray(c["coef"])) + c["intercept"])
             out[concept] = 1.0 / (1.0 + math.exp(-max(-60.0, min(60.0, z))))
         return out
@@ -204,6 +212,9 @@ SYNONYMS = {
     "nodule": ("nodule", "mass"),
     "diabetic retinopathy": ("retinopathy", "haemorrhage", "hemorrhage", "microaneurysm", "exudate", "cotton wool"),
     "glaucoma": ("glaucoma", "cupping", "cup-to-disc"),
+    "tuberculosis": ("tubercul", "cavitat"),
+    "age-related macular degeneration": ("macular degeneration", "drusen", "geographic atrophy"),
+    "colorectal carcinoma": ("carcinoma", "malignan", "cancer", "tumor", "tumour"),
     "carcinoma": ("carcinoma", "malignan", "cancer", "pleomorphi", "atypia", "tumor", "tumour"),
 }
 
@@ -229,7 +240,8 @@ class SpecialistVLM:
     def limitation(self, modality: str) -> str:
         """Shown in every report summary, so that silence about a finding is never read as its absence."""
         missing = self.classifier.not_assessed(modality)
-        return f"Not reliably assessed on this image: {', '.join(missing)}." if missing else ""
+        note = f"Not reliably assessed on this image: {', '.join(missing)}. " if missing else ""
+        return note + "A negative classifier result does not exclude disease."
 
     @staticmethod
     def _matches(f: Finding, concept: str) -> bool:

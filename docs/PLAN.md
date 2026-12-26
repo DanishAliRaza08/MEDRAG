@@ -36,8 +36,8 @@
 
 ## Known limitations / next engineering steps
 
-* Pneumothorax and pulmonary nodules are not assessed: public training images were too few for a reliable head. MIMIC-CXR
-  would provide enough.
+* Pneumothorax, pulmonary nodules and tuberculosis are not assessed: heads trained on NIH, Shenzhen and Montgomery images
+  did not hold up at a second hospital. A network trained end to end on a GPU is the next step.
 * Fundus and histopathology classifiers are tested as classifiers; complete drafts were only evaluated on chest X-rays.
 
 * CPU real mode uses the 3B VLM and is slow (minutes per study); thesis numbers should come from the 7B model on GPU.

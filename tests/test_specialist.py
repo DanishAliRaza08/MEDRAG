@@ -124,7 +124,9 @@ def test_shipped_heads_are_complete(modality):
     for c in h["concepts"].values():
         assert len(c["coef"]) == len(h["mean"]) == len(h["scale"]) and 0 < c["threshold"] < 1
     # a head that cannot discriminate must not be shipped
-    assert {c for c, m in h["metrics"].items() if m["cv_auroc"] >= 0.70} == set(h["concepts"])
+    # ... nor one that fails on another hospital's images
+    good = {c for c, m in h["metrics"].items() if m["cv_auroc"] >= 0.70 and m.get("validation_auroc", 1) >= 0.70}
+    assert good == set(h["concepts"]) == {c for c, m in h["metrics"].items() if m["shipped"]}
 
 
 def test_optic_disc_is_inside_the_crop():
@@ -149,6 +151,22 @@ def test_report_summary_names_findings_that_were_not_assessed(pipeline):
     n = len(json.loads((HEADS_DIR / "xray.json").read_text())["mean"])
     vlm = SpecialistVLM(SpecialistClassifier({"xray": FixedFeatures(np.zeros(n))}))
     st = MedRAGAgent(pipeline, s, vlm=vlm).run("review", modality="xray", image_png=PNG)
-    assert "Not reliably assessed on this image: nodule, pneumothorax." in st.draft.summary
+    assert "Not reliably assessed on this image: nodule, pneumothorax, tuberculosis." in st.draft.summary
     text_only = MedRAGAgent(pipeline, s, vlm=vlm).run("review", modality="xray")
     assert "Not reliably assessed" not in text_only.draft.summary
+
+
+def test_carcinoma_heads_only_apply_to_their_own_tissue():
+    h = json.loads((HEADS_DIR / "histopathology.json").read_text())
+    mean, scale, w = np.array(h["mean"]), np.array(h["scale"]), np.array(h["router"]["coef"])
+    for sign, expected in ((-1, "carcinoma"), (1, "colorectal carcinoma")):
+        clf = SpecialistClassifier({"histopathology": FixedFeatures(mean + scale * w * sign * 1e3)})
+        assert list(clf.predict(PNG, "histopathology")) == [expected]
+
+
+def test_open_dataset_labels():
+    from medrag.imaging.open_datasets import nih_labels
+
+    y = nih_labels("Mass|Pneumothorax")
+    assert y["nodule"] == 1 and y["pneumothorax"] == 1 and y["pleural effusion"] == 0
+    assert not any(nih_labels("No Finding").values())

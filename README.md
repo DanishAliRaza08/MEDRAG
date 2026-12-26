@@ -177,7 +177,9 @@ the same code base still imports and tests on a CPU-only machine.
   single-pass and 0.85 without retrieval. Both release gates pass. On the 12 studies of the first pilot, F1 rose from
   0.11 to 0.50 and the ungrounded rate fell from 0.28 to 0.06.
 * **Image reading** on all 150 real chest X-rays: F1 0.44, normal/abnormal accuracy 0.79 (always "normal": 0.71).
-  Held-out test AUROC: diabetic retinopathy 0.99, glaucoma 0.91, breast carcinoma 0.79.
+  Held-out test AUROC: diabetic retinopathy 0.97 (0.87 and 0.90 on two other
+  collections), glaucoma 0.91, macular degeneration 0.93, breast carcinoma 0.79, colorectal carcinoma 0.99.
+* All data sources, licences and remaining gaps: [docs/DATA.md](docs/DATA.md).
 * These are small technical evaluations, not clinical results. "Verified" means that a draft is grounded in its sources,
   not that it is correct. The thesis run should use the 7B model on a GPU with all 150 studies.
 * Slides: [docs/MedRAG_Process.pptx](docs/MedRAG_Process.pptx). Full file-by-file documentation:
@@ -198,5 +200,5 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/EVALUATION.md](docs/EVAL
   tested without a GPU. It is not a diagnostic model.
 * Offline evaluation figures validate the harness only. They are **not clinical results** (see docs/EVALUATION.md).
 * Change `MEDRAG_SECRET_KEY` and `MEDRAG_PATIENT_SALT`, and set `MEDRAG_SEED_DEMO=0`, outside of demos.
-* The classifiers do **not** assess pneumothorax or pulmonary nodules reliably, and every report says so. See
+* The classifiers do **not** assess pneumothorax, pulmonary nodules or tuberculosis reliably, and every report says so. See
   [docs/results/image_reading.md](docs/results/image_reading.md) for the measured accuracy and limits of each one.

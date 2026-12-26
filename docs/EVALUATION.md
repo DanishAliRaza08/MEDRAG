@@ -41,8 +41,9 @@ split. `medrag eval-vision` scores image reading alone, without retrieval or dra
 | Modality | Data | Split | Head |
 |---|---|---|---|
 | X-ray | IU X-ray, report-derived labels | public train/test; training studies whose report occurs in the test split are removed | six findings |
-| Fundus | APTOS 2019 (every second image of 12 of 22 shards), REFUGE | APTOS: 75/25 by image hash (the release has no patient IDs); REFUGE: official test split | diabetic retinopathy; glaucoma |
-| Histopathology | BreaKHis (every second image) | 65/35 by patient within each class | carcinoma |
+| Fundus | APTOS 2019 (every second image of 12 of 22 shards), REFUGE, RFMiD; IDRiD as external test | APTOS: 75/25 by image hash (the release has no patient IDs); REFUGE: official test split | diabetic retinopathy; glaucoma; macular degeneration |
+| Histopathology | BreaKHis (every second image); NCT-CRC-HE | 65/35 by patient within each class; CRC-VAL-HE comes from other patients | breast carcinoma; colorectal carcinoma |
+| X-ray, second source | NIH ChestX-ray14, Shenzhen, Montgomery | official NIH split; Montgomery is another hospital | pneumothorax, nodule, tuberculosis (none reliable enough to ship) |
 
 Regularisation and decision thresholds come from 5-fold cross-validation inside the training split.
 
