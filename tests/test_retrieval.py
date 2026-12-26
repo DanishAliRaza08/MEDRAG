@@ -119,3 +119,34 @@ def test_pipeline_persistence_and_reingest(tmp_path, settings):
     p.save(tmp_path / "idx")
     q = RetrievalPipeline(settings)
     assert q.load(tmp_path / "idx") and q.search("sarcoidosis").hits[0].doc_id == "d1"
+
+
+def test_qdrant_store_filters_inside_the_search():
+    """Runs against qdrant-client's in-process engine (skipped where the real-mode extras are not installed)."""
+    qdrant = pytest.importorskip("qdrant_client")
+    from medrag.retrieval.vector_store import PayloadNotAllowed, QdrantVectorStore
+
+    store = QdrantVectorStore(2, "", client=qdrant.QdrantClient(":memory:"))
+    for i in range(50):  # 49 near-identical distractors outrank the only allowed item
+        store.upsert(f"c{i}", [1.0, i / 1000], {"chunk_id": f"c{i}", "text": "t"})
+    store.upsert("rare", [0.0, 1.0], {"chunk_id": "rare", "text": "t"})
+    assert [i for i, _ in store.search([1.0, 0.0], k=3, allowed={"rare"})] == ["rare"]
+    assert len(store.search([1.0, 0.0], k=3)) == 3 and len(store) == 51
+    assert store.get("rare")["chunk_id"] == "rare"
+    with pytest.raises(PayloadNotAllowed):
+        store.upsert("p", [1.0, 0.0], {"patient_name": "x"})
+
+
+def test_langgraph_build_matches_the_builtin_runner(pipeline):
+    pytest.importorskip("langgraph")
+    from medrag.agent import AgentConfig, MedRAGAgent
+    from medrag.agent.graph import build_langgraph
+    from medrag.agent.state import AgentState
+    from medrag.imaging import synthetic
+
+    agent = MedRAGAgent(pipeline)
+    image = synthetic.to_png_bytes(synthetic.chest_xray("effusion", seed=1))
+    own = agent.run("review chest x-ray", modality="xray", image_png=image)
+    st = AgentState(question="review chest x-ray", modality="xray", image_png=image)
+    st = build_langgraph(agent, AgentConfig()).invoke({"st": st})["st"]
+    assert st.status == own.status and [c.text for c in st.draft.claims] == [c.text for c in own.draft.claims]

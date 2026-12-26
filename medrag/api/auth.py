@@ -41,6 +41,37 @@ def verify_token(token: str, secret: str) -> dict:
     return data
 
 
+class LoginThrottle:
+    """Blocks a username for ``window`` seconds after ``limit`` failed sign-ins within that window (in memory)."""
+
+    def __init__(self, limit: int = 5, window: float = 300, clock=time.monotonic):
+        self.limit, self.window, self.clock = limit, window, clock
+        self._failures: dict[str, list[float]] = {}
+
+    def _recent(self, username: str) -> list[float]:
+        now = self.clock()
+        recent = [t for t in self._failures.get(username, []) if now - t < self.window]
+        if recent:
+            self._failures[username] = recent
+        else:
+            self._failures.pop(username, None)
+        return recent
+
+    def blocked(self, username: str) -> int:
+        """Seconds until the next attempt is allowed (0 = allowed now)."""
+        recent = self._recent(username)
+        return int(self.window - (self.clock() - recent[-self.limit])) + 1 if len(recent) >= self.limit else 0
+
+    def failed(self, username: str) -> None:
+        if len(self._failures) > 10_000:  # bound memory if someone cycles through names
+            for name in list(self._failures):
+                self._recent(name)
+        self._failures.setdefault(username, []).append(self.clock())
+
+    def reset(self, username: str) -> None:
+        self._failures.pop(username, None)
+
+
 # permission -> roles allowed
 PERMISSIONS = {
     "read": {"clinician", "admin", "viewer"},

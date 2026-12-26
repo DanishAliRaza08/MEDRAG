@@ -135,3 +135,68 @@ def test_admin_imports_pdf_guideline(client):
     bad = client.post("/api/kb/upload", data=form, files={"file": ("x.exe", b"MZ", "application/octet-stream")},
                       headers=ha)
     assert bad.status_code == 400
+
+
+def test_login_is_throttled_after_repeated_failures(client):
+    bad = {"username": "clinician", "password": "wrong"}
+    assert [client.post("/api/auth/login", json=bad).status_code for _ in range(6)] == [401] * 5 + [429]
+    r = client.post("/api/auth/login", json={"username": "clinician", "password": "clinician123"})
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    assert login(client, "admin")  # other accounts are not affected
+
+
+def test_throttle_window_expires():
+    from medrag.api.auth import LoginThrottle
+
+    now = [0.0]
+    t = LoginThrottle(limit=2, window=10, clock=lambda: now[0])
+    t.failed("a")
+    t.failed("a")
+    assert t.blocked("a") > 0
+    now[0] = 11
+    assert t.blocked("a") == 0
+
+
+def test_production_refuses_default_secrets_and_has_no_demo_users(tmp_path):
+    import pytest
+
+    from medrag.config import ROOT_DIR, Settings
+    from medrag.service import MedRAGService
+
+    kw = {"mode": "offline", "data_dir": tmp_path, "seed_demo": False,
+          "kb_dirs": [ROOT_DIR / "data" / "knowledge_base"]}
+    with pytest.raises(RuntimeError, match="MEDRAG_SECRET_KEY"):
+        MedRAGService(Settings(**kw, secret_key="dev-secret-change-me", patient_salt="x" * 32))
+    with pytest.raises(RuntimeError, match="MEDRAG_PATIENT_SALT"):
+        MedRAGService(Settings(**kw, secret_key="x" * 32, patient_salt="change-me-another-long-random-string"))
+    assert MedRAGService(Settings(**kw, secret_key="x" * 32, patient_salt="y" * 32)).db.count_users() == 0
+
+
+def test_user_management_cli(tmp_path, monkeypatch, capsys):
+    import io
+
+    import pytest
+
+    from medrag import cli
+    from medrag.config import Settings
+    from medrag.storage import Database
+
+    s = Settings(mode="offline", data_dir=tmp_path)
+    monkeypatch.setattr(cli, "get_settings", lambda: s)
+
+    def run(*args, stdin=""):
+        monkeypatch.setattr("sys.stdin", io.StringIO(stdin))
+        cli.main(["user", *args])
+
+    run("add", "dr.khan", "--role", "clinician", "--name", "Dr Khan", stdin="a-long-password\n")
+    db = Database(s.db_path)
+    assert db.authenticate("dr.khan", "a-long-password")["role"] == "clinician"
+    with pytest.raises(SystemExit):
+        run("add", "dr.khan", "--role", "admin", stdin="a-long-password\n")
+    with pytest.raises(SystemExit):
+        run("add", "x", "--role", "admin", stdin="short\n")
+    run("passwd", "dr.khan", stdin="another-password\n")
+    assert db.authenticate("dr.khan", "another-password") and not db.authenticate("dr.khan", "a-long-password")
+    run("delete", "dr.khan")
+    assert db.count_users() == 0 and db.verify_audit_chain()["valid"]
+    assert "password" not in str(db.audit_entries())

@@ -24,6 +24,7 @@ GOLD_DIR = ROOT_DIR / "data" / "gold"
 VARIANTS = ("full", "single_pass", "text_only", "no_retrieval")
 
 # Release-blocking thresholds, agreed before the run.
+AGENT_VERSION = 2  # bump when the control flow changes (v2: claim-level revision), so checkpoints are not mixed
 THRESHOLDS = {"retrieval_recall_at_5_min": 0.80, "full_hallucination_rate_max": 0.10}
 
 
@@ -100,7 +101,7 @@ def evaluate_real_xray(agent: MedRAGAgent, data_dir: Path, n: int = 20, variants
     # Checkpointing: long CPU/GPU runs can be interrupted, so every finished variant is saved and skipped on re-run
     # (only if it was produced with the same cases and the same models).
     key = {"cases": [c["id"] for c in cases], "vlm": agent.vlm.name, "generator": agent.generator.name,
-           "verifier": verifier_id(agent)}
+           "verifier": verifier_id(agent), "agent": AGENT_VERSION}
     out: dict = {}
     if checkpoint and checkpoint.exists():
         saved = json.loads(checkpoint.read_text())
@@ -111,7 +112,7 @@ def evaluate_real_xray(agent: MedRAGAgent, data_dir: Path, n: int = 20, variants
         if variant in out:
             continue
         tp = fp = fn = errors = 0
-        normal_ok, rates, sims, lat, iters = [], [], [], [], []
+        normal_ok, rates, sims, lat, iters, n_claims, verified = [], [], [], [], [], [], []
         per_case = []
         for i, case in enumerate(cases, start=1):
             t = time.perf_counter()
@@ -135,6 +136,8 @@ def evaluate_real_xray(agent: MedRAGAgent, data_dir: Path, n: int = 20, variants
             normal_ok.append(float(is_normal(pred) == is_normal(gold)))
             flags = [bool(c.supported) for c in st.draft.claims if c.source != "image"]
             rates.append(hallucination_rate(flags))
+            n_claims.append((sum(flags), len(flags)))
+            verified.append(float(st.status == "verified"))
             sims.append(similarity(gen_text, case["reference"]))
             iters.append(st.iterations)
             draft = "\n".join(f"[{c.section}] {c.text} " + "".join(f"[{i}]" for i in c.citations)
@@ -152,11 +155,41 @@ def evaluate_real_xray(agent: MedRAGAgent, data_dir: Path, n: int = 20, variants
                         "hallucination_rate": round(mean(rates), 4), "report_similarity": round(mean(sims), 4),
                         "mean_iterations": round(mean(iters), 3), "latency_mean_ms": round(mean(lat), 1),
                         "latency_p95_ms": round(p95(lat), 1), "cases": len(cases), "errors": errors,
+                        # a low ungrounded rate only means something if the drafts still say something
+                        "claims_per_draft": round(mean(t for _, t in n_claims), 2),
+                        "supported_claims_per_draft": round(mean(s for s, _ in n_claims), 2),
+                        "verified_rate": round(mean(verified), 4),
                         "per_case": per_case}
         if checkpoint:
             checkpoint.parent.mkdir(parents=True, exist_ok=True)
             checkpoint.write_text(json.dumps({"key": key, "results": out}, indent=1))
     return {v: out[v] for v in variants if v in out}
+
+
+def evaluate_vision(vlm, data_dir: Path, n: int | None = None, log=print) -> dict:
+    """Image reading alone (no retrieval, no drafting) on the same IU X-ray cases and with the same labeller."""
+    from ..datasets import CONCEPTS, image_bytes, is_normal, label_report, load_cases
+
+    cases = load_cases(data_dir, n)
+    counts = {c: [0, 0, 0] for c in CONCEPTS}
+    normal_ok, lat = [], []
+    for case in cases:
+        t = time.perf_counter()
+        pred = label_report(" ".join(f.text for f in vlm.describe(image_bytes(data_dir, case), "xray")))
+        lat.append((time.perf_counter() - t) * 1000)
+        for c in CONCEPTS:
+            g, p = case["labels"][c], pred[c]
+            for i, hit in enumerate((p and g, p and not g, g and not p)):
+                counts[c][i] += int(bool(hit))
+        normal_ok.append(float(is_normal(pred) == is_normal(case["labels"])))
+    p, r, f1 = _prf(*(sum(v[i] for v in counts.values()) for i in range(3)))
+    out = {"model": vlm.name, "cases": len(cases), "precision": round(p, 4), "recall": round(r, 4), "f1": round(f1, 4),
+           "normal_abnormal_accuracy": round(mean(normal_ok), 4),
+           "always_normal_baseline": round(mean(float(is_normal(c["labels"])) for c in cases), 4),
+           "latency_mean_ms": round(mean(lat), 1),
+           "per_finding": {c: dict(zip(("tp", "fp", "fn"), v, strict=True)) for c, v in counts.items()}}
+    log(json.dumps(out, indent=2))
+    return out
 
 
 REVIEW_COLUMNS = ["accuracy_1to5", "grounding_1to5", "clinical_usefulness_1to5", "harmful_error_yes_no", "comments"]
@@ -185,10 +218,11 @@ def to_markdown(results: dict) -> str:
              "they are **not** clinical results." if results["mode"] != "real" else "", "",
              f"Corpus: {results['corpus']['documents']} documents, {results['corpus']['chunks']} chunks "
              f"({results['corpus']['embedder']} + {results['corpus']['reranker']}).", ""]
-    names = {"sample": "Retrieval: sample corpus (26 queries, complete labels)",
-             "pmc": "Retrieval: full corpus incl. PubMed Central (31 developer-annotated queries)"}
+    names = {"sample": "Retrieval: sample corpus ({n} queries, complete labels)",
+             "pmc": "Retrieval: full corpus incl. PubMed Central ({n} developer-annotated queries)"}
     for set_name, table in results["retrieval"].items():
-        lines += [f"## {names.get(set_name, set_name)}", "",
+        n = next(iter(table.values()))["queries"]
+        lines += ["## " + names.get(set_name, set_name).replace("{n}", str(n)), "",
                   "| Strategy | Recall@1 | Recall@3 | Recall@5 | MRR | Mean ms | P95 ms |",
                   "|---|---|---|---|---|---|---|"]
         for k, v in table.items():
@@ -212,12 +246,14 @@ def to_markdown(results: dict) -> str:
         lines += ["", f"## Real chest X-rays: IU X-ray ({results['mode']} mode, "
                       f"{next(iter(results['real_xray'].values()))['cases']} studies with radiologist reports)", "",
                   "| Variant | Precision | Recall | F1 | Normal/abnormal acc. | Ungrounded rate | Similarity | "
-                  "Iterations | Mean s |", "|---|---|---|---|---|---|---|---|---|"]
+                  "Claims supported/total | Verified | Iterations | Mean s |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
         for k, v in results["real_xray"].items():
             lines.append(f"| {k} | {v['precision']:.3f} | {v['recall']:.3f} | {v['f1']:.3f} | "
                          f"{v['normal_abnormal_accuracy']:.3f} | {v['hallucination_rate']:.3f} | "
-                         f"{v['report_similarity']:.3f} | {v['mean_iterations']:.2f} | "
-                         f"{v['latency_mean_ms'] / 1000:.1f} |")
+                         f"{v['report_similarity']:.3f} | {v.get('supported_claims_per_draft', 0):.1f}/"
+                         f"{v.get('claims_per_draft', 0):.1f} | {v.get('verified_rate', 0):.2f} | "
+                         f"{v['mean_iterations']:.2f} | {v['latency_mean_ms'] / 1000:.1f} |")
     lines += ["", "## Release gates", ""]
     for k, v in results["gates"].items():
         lines.append(f"- {k}: **{'PASS' if v['pass'] else 'FAIL'}** (value {v['value']}, threshold {v['threshold']})")
@@ -260,7 +296,8 @@ def run(settings: Settings | None = None, out_dir: Path | None = None, real_xray
                                                   / "real_xray_checkpoint.json")
     gate_set = "pmc" if "pmc" in retrieval else "sample"
     r5 = results["retrieval"][gate_set]["hybrid+rerank"]["recall@5"]
-    clinical_full = results["clinical"].get("full") or (results.get("real_xray") or {}).get("full") or {}
+    # real studies take precedence: a pass on synthetic images must not hide a failure on real ones
+    clinical_full = (results.get("real_xray") or {}).get("full") or results["clinical"].get("full") or {}
     hr = clinical_full.get("hallucination_rate", 0.0)
     results["gates"] = {
         f"retrieval_recall_at_5 ({gate_set} set)": {"value": r5, "threshold": THRESHOLDS["retrieval_recall_at_5_min"],

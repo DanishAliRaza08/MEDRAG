@@ -27,10 +27,10 @@
 <section id="login-view" class="card login">
   <h2>Sign in</h2>
   <form id="login-form">
-    <label>Username <input name="username" value="clinician" autocomplete="username"></label>
-    <label>Password <input name="password" type="password" value="clinician123" autocomplete="current-password"></label>
+    <label>Username <input name="username" autocomplete="username"></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password"></label>
     <button type="submit">Sign in</button>
-    <p class="muted">Demo users: <code>clinician / clinician123</code>, <code>admin / admin123</code>, <code>viewer / viewer123</code></p>
+    <p class="muted hidden" id="demo-hint">Demo users: <code>clinician / clinician123</code>, <code>admin / admin123</code>, <code>viewer / viewer123</code></p>
     <p id="login-error" class="error"></p>
   </form>
 </section>

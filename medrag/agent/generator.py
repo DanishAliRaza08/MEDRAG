@@ -14,7 +14,7 @@ import re
 from typing import Protocol
 
 from ..imaging.analysis import Finding
-from ..llm import ChatClient, extract_json
+from ..llm import ChatClient, LLMError, extract_json
 from ..textutils import content_terms, overlap_ratio, split_sentences
 from .state import Claim, Draft
 
@@ -171,7 +171,28 @@ Return JSON: {{"summary": "...", "claims": [{{"text": "...", "section": "impress
 "citations": [1], "concept": "..."}}]}}"""
 
 
-class LLMGenerator:  # pragma: no cover - requires a served model
+REVISE_PROMPT = """You are correcting a clinical draft. A fact-checker rejected the statements below because the
+evidence passage they cite does not say this.
+
+Clinical question: {question}
+
+Image findings:
+{findings}
+
+Rejected statements:
+{rejected}
+
+Evidence:
+{evidence}
+
+For each rejected statement, either rewrite it so that it states only what ONE evidence passage says, staying close to
+the wording of that passage and citing its number, or leave it out if no passage supports it. Do not add new topics.
+
+Return JSON: {{"claims": [{{"text": "...", "section": "impression|differential|recommendations",
+"citations": [1], "concept": "..."}}]}}"""
+
+
+class LLMGenerator:
     name = "llm"
 
     def __init__(self, client: ChatClient | None = None):
@@ -214,7 +235,33 @@ class LLMGenerator:  # pragma: no cover - requires a served model
         except (ValueError, json.JSONDecodeError):
             data = {"summary": "The model did not return a structured draft; image findings only.", "claims": []}
         claims = [Claim(f.text, "findings", [], f.concept, "image") for f in findings]
-        n = len(evidence)
+        claims += self._parse_claims(data, len(evidence))
+        return Draft(claims, str(data.get("summary", "")) if isinstance(data, dict) else "",
+                     f"llm:{self.client.served_model}")
+
+    def revise(self, question, evidence, findings, kept: list[Claim], rejected: list[Claim]) -> Draft:
+        """Self-correction: supported claims are kept verbatim, only the rejected ones are rewritten or dropped."""
+        focus = question + " " + " ".join(c.concept + " " + c.text for c in rejected)
+        lines = [f"- ({c.section}) {c.text}" + (" [contradicts its source]" if (c.support_score or 0) < 0 else "")
+                 for c in rejected]
+        try:
+            data = self._json_chat(REVISE_PROMPT.format(
+                question=question, findings="\n".join(f"- {f.text}" for f in findings) or "- (no image)",
+                rejected="\n".join(lines), evidence=self._ev(evidence, focus)), max_tokens=500)
+            revised = self._parse_claims(data, len(evidence))
+        except (ValueError, json.JSONDecodeError, LLMError):
+            revised = rejected  # no usable correction: the claims stay in the draft, flagged as unsupported
+        seen = {c.text.strip().lower() for c in kept}
+        claims = [Claim(f.text, "findings", [], f.concept, "image") for f in findings] + list(kept)
+        for c in revised:
+            if c.text.strip().lower() not in seen:
+                seen.add(c.text.strip().lower())
+                claims.append(c)
+        return Draft(claims, "Draft revised after self-verification.", f"llm:{self.client.served_model}")
+
+    @staticmethod
+    def _parse_claims(data, n: int) -> list[Claim]:
+        claims = []
         sections = {"impression", "differential", "recommendations"}
         for c in data.get("claims", []) if isinstance(data, dict) else []:
             if not isinstance(c, dict) or not str(c.get("text", "")).strip():
@@ -222,7 +269,7 @@ class LLMGenerator:  # pragma: no cover - requires a served model
             cites = [int(x) for x in c.get("citations", []) or [] if str(x).isdigit() and 1 <= int(x) <= n]
             section = c.get("section", "impression") if c.get("section") in sections else "impression"
             claims.append(Claim(str(c["text"]), section, cites, str(c.get("concept", ""))))
-        return Draft(claims, str(data.get("summary", "")), f"llm:{self.client.served_model}")
+        return claims
 
     def answer(self, question, evidence):
         out = self.client.chat([{"role": "user", "content":

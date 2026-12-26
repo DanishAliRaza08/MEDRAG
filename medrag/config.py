@@ -66,6 +66,8 @@ class Settings:
             "MEDRAG_IMAGE_ENCODER", "hf-hub:microsoft/BiomedCLIP-PubMedBERT_256-vit_base_patch16_224"
         )
     )
+    # Real-mode image reading: fused (trained classifiers decide, the VLM adds detail) | vlm | specialist
+    vision: str = field(default_factory=lambda: _env("MEDRAG_VISION", "fused"))
     llm_url: str = field(default_factory=lambda: _env("MEDRAG_LLM_URL", "http://localhost:8001/v1"))
     llm_model: str = field(default_factory=lambda: _env("MEDRAG_LLM_MODEL", "Qwen/Qwen2.5-VL-7B-Instruct"))
     llm_api_key: str = field(default_factory=lambda: _env("MEDRAG_LLM_API_KEY", "EMPTY"))
@@ -73,6 +75,15 @@ class Settings:
 
     # Seed demo users on first start (development only)
     seed_demo: bool = field(default_factory=lambda: _env("MEDRAG_SEED_DEMO", "1") == "1")
+
+    def check_secrets(self) -> None:
+        """Outside of demos (MEDRAG_SEED_DEMO=0) the published development secrets are refused."""
+        if self.seed_demo:
+            return
+        for name, value in (("MEDRAG_SECRET_KEY", self.secret_key), ("MEDRAG_PATIENT_SALT", self.patient_salt)):
+            if len(value) < 16 or value.startswith(("dev-", "change-me")):
+                raise RuntimeError(f"{name} is a default or too short (minimum 16 characters). Set a long random "
+                                   "value, or MEDRAG_SEED_DEMO=1 for a demo.")
 
     @property
     def offline(self) -> bool:

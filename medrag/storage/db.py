@@ -120,6 +120,15 @@ class Database:
         u = self.get_user(username)
         return u if u and check_password(password, u["password_hash"]) else None
 
+    def list_users(self) -> list[dict]:
+        return self._q("SELECT username, full_name, role, created_at FROM users ORDER BY username")
+
+    def set_password(self, username: str, password: str) -> None:
+        self._x("UPDATE users SET password_hash=? WHERE username=?", (hash_password(password), username))
+
+    def delete_user(self, username: str) -> None:
+        self._x("DELETE FROM users WHERE username=?", (username,))
+
     def count_users(self) -> int:
         return self._q("SELECT COUNT(*) n FROM users")[0]["n"]
 

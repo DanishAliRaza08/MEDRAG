@@ -51,12 +51,28 @@ class AgentConfig:
         return cls(**{**presets[name], **kw})
 
 
+def build_vision_model(s: Settings, image_encoder=None):
+    """The image reader for the configured mode (``MEDRAG_VISION`` in real mode)."""
+    if s.offline:
+        return OfflineVLM()
+    if s.vision == "vlm":
+        return QwenVLM()
+    if s.vision not in ("fused", "specialist"):
+        raise ValueError(f"MEDRAG_VISION must be fused, vlm or specialist, not {s.vision!r}")
+    from ..imaging.encoder import BiomedCLIPEncoder
+    from ..imaging.specialist import SpecialistClassifier, SpecialistVLM, build_extractor
+
+    clip = image_encoder or BiomedCLIPEncoder(s.image_encoder)
+    classifier = SpecialistClassifier({m: build_extractor(m, clip) for m in ("xray", "fundus", "histopathology")})
+    return SpecialistVLM(classifier, QwenVLM() if s.vision == "fused" else None)
+
+
 class MedRAGAgent:
     def __init__(self, pipeline: RetrievalPipeline, settings: Settings | None = None, vlm=None, generator=None,
                  case_index=None):
         self.s = settings or get_settings()
         self.pipeline = pipeline
-        self.vlm = vlm or (OfflineVLM() if self.s.offline else QwenVLM())
+        self.vlm = vlm or build_vision_model(self.s)
         self.generator = generator or (ExtractiveGenerator() if self.s.offline else LLMGenerator())
         kind = self.s.verifier or ("lexical" if self.s.offline else "nli")
         self.verifier = (NLIVerifier(self.s.nli_model, self.s.support_threshold) if kind == "nli"
@@ -102,10 +118,15 @@ class MedRAGAgent:
             st.findings = []
             st.errors.append(f"vision model failed: {e}")
             st.log("error", stage="inspect_image", error=str(e)[:200])
+        if err := getattr(self.vlm, "last_error", ""):  # the classifiers answered, the language model did not
+            st.errors.append(err)
+            st.log("error", stage="inspect_image", error=err[:200])
+        overruled = getattr(self.vlm, "last_disagreements", [])
         if self.case_index is not None and st.modality:
             st.similar_cases = self.case_index.similar(st.image_png, st.modality, k=3, exclude=st.study_id)
         st.log("inspect_image", model=self.vlm.name, findings=[f.concept for f in st.findings],
-               similar_cases=len(st.similar_cases), ms=round((time.perf_counter() - t) * 1000, 2))
+               similar_cases=len(st.similar_cases), ms=round((time.perf_counter() - t) * 1000, 2),
+               **({"overruled": list(overruled)} if overruled else {}))
         if cfg.use_retrieval and st.iterations == 0:
             # Image findings sharpen the evidence search before the first draft.
             abnormal = [f.concept for f in st.findings if not f.concept.startswith("normal")]
@@ -118,15 +139,32 @@ class MedRAGAgent:
 
     def draft(self, st: AgentState, cfg: AgentConfig) -> str:
         st.iterations += 1
+        kept, rejected = self._split_claims(st)
+        revise = getattr(self.generator, "revise", None) if rejected else None
         try:
-            st.draft = self.generator.draft(st.question, st.evidence, st.findings, st.similar_cases)
+            if revise:  # self-correction: keep what passed, repair only what the critic rejected
+                st.draft = revise(st.question, st.evidence, st.findings, kept, rejected)
+            else:
+                st.draft = self.generator.draft(st.question, st.evidence, st.findings, st.similar_cases)
         except Exception as e:
             st.errors.append(f"drafting failed: {e}")
             st.log("error", stage="draft", error=str(e)[:200])
             st.draft = Draft([Claim(f.text, "findings", [], f.concept, "image") for f in st.findings],
                              "Drafting failed; image findings only. Requires clinician review.", "error")
-        st.log("draft", iteration=st.iterations, claims=len(st.draft.claims), generator=st.draft.generator)
+        limitation = getattr(self.vlm, "limitation", None)
+        if st.needs_image and limitation and (note := limitation(st.modality or "")):
+            st.draft.summary = f"{st.draft.summary} {note}".strip()
+        st.log("draft", iteration=st.iterations, claims=len(st.draft.claims), generator=st.draft.generator,
+               **({"kept": len(kept), "revised": len(rejected)} if revise else {}))
         return "verify"
+
+    @staticmethod
+    def _split_claims(st: AgentState) -> tuple[list[Claim], list[Claim]]:
+        """(supported, rejected) evidence-based claims of the previous draft; both empty on the first pass."""
+        if st.draft is None or st.verification is None:
+            return [], []
+        claims = [c for c in st.draft.claims if c.source != "image"]
+        return [c for c in claims if c.supported], [c for c in claims if not c.supported]
 
     def verify(self, st: AgentState, cfg: AgentConfig) -> str:
         v = self.verifier.check(st.draft, st.evidence)
@@ -135,6 +173,11 @@ class MedRAGAgent:
         if st.errors:  # a degraded run is never presented as verified
             st.status = "needs_review"
             st.log("flag", reason="a model or service failed during this analysis")
+            return "END"
+        if v.passed and cfg.use_retrieval and all(c.source == "image" for c in st.draft.claims):
+            # nothing was unsupported only because nothing was said: that is not a verified report
+            st.status = "needs_review"
+            st.log("flag", reason="the draft contains no evidence-based statement")
             return "END"
         if v.passed:
             st.status = "verified"

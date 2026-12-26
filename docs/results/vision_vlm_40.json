@@ -1,0 +1,42 @@
+{
+  "model": "qwen2.5-vl",
+  "cases": 40,
+  "precision": 0.075,
+  "recall": 0.1304,
+  "f1": 0.0952,
+  "normal_abnormal_accuracy": 0.3,
+  "always_normal_baseline": 0.675,
+  "latency_mean_ms": 18794.5,
+  "per_finding": {
+    "pleural effusion": {
+      "tp": 2,
+      "fp": 28,
+      "fn": 0
+    },
+    "cardiomegaly": {
+      "tp": 1,
+      "fp": 8,
+      "fn": 3
+    },
+    "consolidation": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 6
+    },
+    "pneumothorax": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0
+    },
+    "atelectasis": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 5
+    },
+    "nodule": {
+      "tp": 0,
+      "fp": 1,
+      "fn": 6
+    }
+  }
+}

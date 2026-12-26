@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from typing import Protocol
 
+from ..accel import fast_inference
 from ..textutils import content_terms
 
 
@@ -51,4 +52,5 @@ class CrossEncoderReranker:  # pragma: no cover - requires model weights
             from sentence_transformers import CrossEncoder
 
             self._model = CrossEncoder(self.model_name, max_length=512)  # default 8192 is ~70x slower on CPU
-        return [float(s) for s in self._model.predict([(query, p) for p in passages])]
+        with fast_inference():
+            return [float(s) for s in self._model.predict([(query, p) for p in passages])]

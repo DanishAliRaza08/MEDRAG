@@ -32,6 +32,21 @@
   {"query": "Rare breast carcinoma subtypes such as signet-ring and lymphoepithelioma-like carcinoma", "relevant": ["pmc-11313581"], "check": "signet"},
   {"query": "Low-grade triple-negative breast tumours like secretory and adenoid cystic carcinoma", "relevant": ["pmc-12651393"], "check": "adenoid cystic"},
   {"query": "Assessing tumour budding in colorectal cancer with the ITBCC method", "relevant": ["pmc-8448718"], "check": "ITBCC"},
-  {"query": "Consensus molecular subtypes of colorectal cancer", "relevant": ["pmc-10948573"], "check": "consensus molecular subtype"}
+  {"query": "Consensus molecular subtypes of colorectal cancer", "relevant": ["pmc-10948573"], "check": "consensus molecular subtype"},
+  {"query": "How thick must a parapneumonic effusion be on imaging before it needs a diagnostic tap?", "relevant": ["pmc-11130797"], "check": ">1 cm on a chest X-ray"},
+  {"query": "Counting B-lines on lung ultrasound compared with radiography for lung water in cardiac failure", "relevant": ["pmc-8394474"], "check": "B-line counts are more sensitive than radiography"},
+  {"query": "Wedge pressure cut-off separating cardiogenic from non-cardiogenic lung oedema", "relevant": ["pmc-10604083"], "check": ">18 mm Hg"},
+  {"query": "How accurate is the urine FujiLAM test for TB in adults and children?", "relevant": ["pmc-9570811"], "check": "FujiLAM are 70% and 93%"},
+  {"query": "How much does annual low-dose CT screening lower lung cancer deaths?", "relevant": ["pmc-11164284"], "check": "reducing up to 20%"},
+  {"query": "Breathing exercises and early mobilisation to stop lungs collapsing after an operation", "relevant": ["pmc-11037507"], "check": "deep breathing"},
+  {"query": "Which European countries run nationwide eye screening programmes for people with diabetes?", "relevant": ["pmc-8233768"], "check": "nationwide screening"},
+  {"query": "Measuring eye pressure at home and remote care for glaucoma patients", "relevant": ["pmc-8396962"], "check": "iCare"},
+  {"query": "Treatment options being studied for the dry form of macular degeneration", "relevant": ["pmc-5428517"], "check": "Alprostadil"},
+  {"query": "Histological appearance of a simple fibroadenoma", "relevant": ["pmc-10765224"], "check": "minimal stromal cellularity"},
+  {"query": "What to do after a core biopsy shows a B3 lesion of uncertain malignant potential in the breast", "relevant": ["pmc-13714129"], "check": "VAE"},
+  {"query": "Scoring tubule formation when grading invasive breast cancer", "relevant": ["pmc-10107639"], "check": "assigned a score of 3"},
+  {"query": "Cold snare polypectomy for diminutive colorectal polyps", "relevant": ["pmc-8005396"], "check": "CSP is strongly recommended"},
+  {"query": "Setting up whole slide imaging in a pathology department", "relevant": ["pmc-8623219"], "check": "digital pathology"},
+  {"query": "Who remains accountable when AI is used in radiology?", "relevant": ["pmc-6768929"], "check": "accountability remain with human"}
  ]
 }

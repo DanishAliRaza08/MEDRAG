@@ -89,15 +89,15 @@ class InMemoryVectorStore:
         return store
 
 
-class QdrantVectorStore:  # pragma: no cover - requires a running Qdrant
+class QdrantVectorStore:
     """Same interface backed by Qdrant (used in real / containerised mode)."""
 
-    def __init__(self, dim: int, url: str, collection: str = "medrag_guidelines"):
+    def __init__(self, dim: int, url: str, collection: str = "medrag_guidelines", client=None):
         from qdrant_client import QdrantClient
         from qdrant_client.models import Distance, VectorParams
 
         self.dim, self.collection = dim, collection
-        self.client = QdrantClient(url=url)
+        self.client = client or QdrantClient(url=url)
         if not self.client.collection_exists(collection):
             self.client.create_collection(collection, vectors_config=VectorParams(size=dim, distance=Distance.COSINE))
         self._cache: dict[str, dict] = {}
@@ -128,13 +128,12 @@ class QdrantVectorStore:  # pragma: no cover - requires a running Qdrant
         return self._cache[item_id]
 
     def search(self, vector, k=10, allowed=None):
-        res = self.client.search(self.collection, query_vector=list(map(float, vector)), limit=k * 4)
-        out = []
-        for r in res:
-            iid = r.payload["_id"]
-            if allowed is None or iid in allowed:
-                out.append((iid, float(r.score)))
-        return out[:k]
+        from qdrant_client.models import Filter, HasIdCondition
+
+        # Filter inside Qdrant: filtering afterwards could return fewer than k hits for a rare modality.
+        flt = None if allowed is None else Filter(must=[HasIdCondition(has_id=[self._pid(i) for i in allowed])])
+        res = self.client.query_points(self.collection, query=list(map(float, vector)), limit=k, query_filter=flt)
+        return [(r.payload["_id"], float(r.score)) for r in res.points]
 
     def save(self, path):
         pass

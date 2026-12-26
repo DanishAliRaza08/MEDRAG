@@ -1,0 +1,42 @@
+{
+  "model": "specialist",
+  "cases": 150,
+  "precision": 0.3864,
+  "recall": 0.5075,
+  "f1": 0.4387,
+  "normal_abnormal_accuracy": 0.7933,
+  "always_normal_baseline": 0.7067,
+  "latency_mean_ms": 270.0,
+  "per_finding": {
+    "pleural effusion": {
+      "tp": 6,
+      "fp": 4,
+      "fn": 3
+    },
+    "cardiomegaly": {
+      "tp": 9,
+      "fp": 15,
+      "fn": 4
+    },
+    "consolidation": {
+      "tp": 7,
+      "fp": 12,
+      "fn": 8
+    },
+    "pneumothorax": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 1
+    },
+    "atelectasis": {
+      "tp": 12,
+      "fp": 23,
+      "fn": 5
+    },
+    "nodule": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 12
+    }
+  }
+}

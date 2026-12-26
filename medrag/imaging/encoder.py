@@ -12,6 +12,7 @@ import io
 import numpy as np
 from PIL import Image
 
+from ..accel import fast_inference
 from ..retrieval.vector_store import InMemoryVectorStore
 
 
@@ -37,6 +38,9 @@ class BiomedCLIPEncoder:  # pragma: no cover - requires model weights
         self._m = None
 
     def encode(self, image_png: bytes) -> np.ndarray:
+        return self.encode_images([Image.open(io.BytesIO(image_png))])[0]
+
+    def encode_images(self, images: list[Image.Image]) -> np.ndarray:
         import open_clip
         import torch
 
@@ -44,10 +48,10 @@ class BiomedCLIPEncoder:  # pragma: no cover - requires model weights
             model, preprocess = open_clip.create_model_from_pretrained(self.model_name)
             self._m = (model.eval(), preprocess)
         model, preprocess = self._m
-        img = preprocess(Image.open(io.BytesIO(image_png)).convert("RGB")).unsqueeze(0)
-        with torch.no_grad():
-            v = model.encode_image(img)[0].numpy()
-        return (v / np.linalg.norm(v)).astype(np.float32)
+        x = torch.stack([preprocess(i.convert("RGB")) for i in images])
+        with fast_inference():
+            v = model.encode_image(x).float().numpy()
+        return (v / np.linalg.norm(v, axis=1, keepdims=True)).astype(np.float32)
 
 
 class CaseIndex:

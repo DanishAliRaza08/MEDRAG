@@ -8,7 +8,7 @@
 | Application service | `medrag/api/app.py`, `medrag/service.py` | Endpoints for authentication, patients/studies, agent analysis, report lifecycle, search/ask, KB management and audit. `PERMISSIONS` in `api/auth.py` defines role-based access control. |
 | Retrieval | `medrag/retrieval/` | Chunking, embedding, dense + sparse search, RRF, re-ranking, metadata pre-filtering, persistence. |
 | Agent | `medrag/agent/` | State machine, generator (drafting), verifier (critic). |
-| Imaging | `medrag/imaging/` | VLM clients, image encoders, similar-case index, synthetic sample generator. |
+| Imaging | `medrag/imaging/` | Specialist classifiers (`specialist.py`, trained heads in `heads/`, trainer in `train_heads.py`), VLM clients, image encoders, similar-case index, synthetic sample generator. |
 | Privacy | `medrag/deid/` | Text PHI scrubbing, image de-identification, pseudonyms, age bands. |
 | Reports | `medrag/reports/` | Lifecycle state machine and PDF rendering. |
 | Storage | `medrag/storage/` | SQLite records, append-only hash-chained audit log, object store. |
@@ -48,10 +48,14 @@ route ──► retrieve ──► inspect_image ──► retrieve (query + ima
 * **route** infers the modality, decides whether image inspection is needed, and skips retrieval for the
   no-retrieval baseline.
 * **retrieve** runs hybrid search with modality and age-band filters and merges new evidence (deduplicated).
-* **inspect_image** calls the VLM and the similar-case index. Image concepts then sharpen the first query.
+* **inspect_image** reads the image (see "Reading the image") and calls the similar-case index. Image concepts then
+  sharpen the first query. Findings of the VLM that a specialist classifier overruled are written to the trace.
 * **draft** produces claims in four sections. Every non-image claim must cite evidence numbers.
 * **verify** checks each claim against its cited passages (support ≥ `MEDRAG_SUPPORT_THRESHOLD`). If any are
   unsupported, it reformulates the query from the missing concepts and loops, up to `MEDRAG_MAX_ITERATIONS`.
+  In the next round the language model gets the rejected claims back: supported claims are kept verbatim, and only the
+  rejected ones are rewritten or dropped. A draft left without any evidence-based statement is flagged for review,
+  never `verified`.
   A hard step budget also guards against runaway loops.
 
 The agent's terminal states are `verified`, `needs_review` and `unverified`. `signed_off` is unreachable from
@@ -85,6 +89,27 @@ dependency-free so that the control flow can be audited and tested anywhere.
 The NLI verifier accepts faithful paraphrases that share few words, and it rejects claims that copy words but flip
 the meaning (an added or dropped "not"). A contradiction is stored as a negative support score and shown as
 "contradicts source" in the workspace and the PDF.
+
+## Reading the image (real mode)
+
+`MEDRAG_VISION` selects how an image is read:
+
+| Value | Findings come from |
+|---|---|
+| `fused` (default) | the specialist classifiers decide on the findings they were trained for; Qwen2.5-VL adds wording, location and findings that no classifier covers (marked "not confirmed by a specialist classifier") |
+| `specialist` | the classifiers only |
+| `vlm` | Qwen2.5-VL only (the original design, kept for ablation) |
+
+The classifiers are small logistic heads on frozen public networks: three torchxrayvision DenseNets (CheXpert, NIH,
+PadChest) for chest radiographs, and BiomedCLIP for fundus photographs (whole image plus an optic-disc crop) and
+histopathology. The popular torchxrayvision "all" weights are not used because they were trained on OpenI, which is the
+IU X-ray collection used here for evaluation. Heads are plain JSON files; `medrag train-heads` reproduces them.
+
+## Accounts and production settings
+
+* `MEDRAG_SEED_DEMO=0` creates no demo users, hides the demo credentials on the sign-in page, and refuses to start with
+  the published development secrets. Create accounts with `medrag user add NAME --role clinician`.
+* Five failed sign-ins within five minutes block that username until the window has passed (kept in memory, per process).
 
 ## Running real mode
 

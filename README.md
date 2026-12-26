@@ -16,16 +16,16 @@ report off, and that rule is enforced in code beneath the API.
 |---|---|
 | Hybrid retrieval: dense (BGE-M3) + sparse (BM25) → reciprocal rank fusion → cross-encoder re-rank, metadata filters (modality, age band) | `medrag/retrieval/` |
 | Sentence-boundary chunking (~500 tokens, overlap), synchronised dense + sparse indexes | `retrieval/chunking.py`, `retrieval/pipeline.py` |
-| Vision-language model (Qwen2.5-VL via vLLM) and similar-case retrieval (BiomedCLIP) | `medrag/imaging/` |
-| Agent as an explicit state machine: route → retrieve → inspect image → draft → verify, with a **bounded** self-correction loop (re-retrieve on unsupported claims) | `medrag/agent/` |
+| Image reading: trained specialist classifiers (chest X-ray, fundus, histopathology) fused with a vision-language model (Qwen2.5-VL); similar-case retrieval (BiomedCLIP) | `medrag/imaging/` |
+| Agent as an explicit state machine: route → retrieve → inspect image → draft → verify, with a **bounded** self-correction loop (re-retrieve, then rewrite only the rejected claims) | `medrag/agent/` |
 | De-identification at ingestion: metadata stripping, **burned-in pixel text masking**, HMAC patient pseudonyms, age bands, free-text PHI scrubbing, vector-payload allowlist | `medrag/deid/`, `retrieval/vector_store.py`, `service.py` |
 | Enforced human sign-off state machine (agent/system/admin/viewer can never sign off) | `medrag/reports/lifecycle.py` |
 | PDF reports with “DRAFT – NOT FOR CLINICAL USE” watermark until signed | `medrag/reports/document.py` |
 | Relational DB + **append-only, hash-chained audit log**; object store; vector store (memory or Qdrant) | `medrag/storage/` |
-| Secured REST API with role-based access control (clinician / admin / viewer) | `medrag/api/` |
+| Secured REST API with role-based access control (clinician / admin / viewer), sign-in throttling, account management (`medrag user`) | `medrag/api/` |
 | Clinical workspace web app (patients, studies, image viewer, assistant chat, draft report, sign-off, KB search, audit) | `medrag/web/` |
 | Evaluation: Recall@K, MRR, latency mean/P95, ungrounded-claim (hallucination) rate, report similarity, ablations (no-retrieval, single-pass, text-only), release gates | `medrag/eval/` |
-| **Real evidence**: 31 curated CC BY PubMed Central reviews and guidelines (with attribution), plus a PDF/TXT importer for licensed NICE/WHO/local guidelines | `data/knowledge_base_pmc/`, `medrag/kb/` |
+| **Real evidence**: 46 curated CC BY PubMed Central reviews and guidelines (with attribution), plus a PDF/TXT importer for licensed NICE/WHO/local guidelines | `data/knowledge_base_pmc/`, `medrag/kb/` |
 | **Real images**: Indiana University chest X-rays with radiologist reports, a CheXpert-style labeller with negation, and clinical-efficacy scoring (precision/recall/F1 per finding) | `medrag/datasets.py`, `medrag/eval/runner.py` |
 | **NLI verifier** (entailment/contradiction) for real mode; DICOM rendering and PS3.15 header de-identification | `agent/verifier.py`, `deid/dicom.py` |
 | **Real mode without a GPU**: built-in OpenAI-compatible server for Qwen2.5-VL | `medrag/llm_server.py` |
@@ -94,6 +94,23 @@ MEDRAG_MODE=real MEDRAG_LLM_URL=http://localhost:8001/v1 MEDRAG_LLM_MODEL=Qwen/Q
 The first start downloads the models (about 13 GB) and embeds the knowledge base. On a 4-core CPU, a study takes a
 few minutes. Use GPU mode (below) for thesis-scale experiments.
 
+`MEDRAG_VISION=specialist` reads images with the trained classifiers only (well under a second per image);
+`MEDRAG_VISION=vlm` uses the language model only. The default, `fused`, combines them. The language-model server is
+needed in all three cases, because it also writes the draft.
+
+## Production settings
+
+```bash
+export MEDRAG_SEED_DEMO=0 MEDRAG_SECRET_KEY=$(openssl rand -hex 32) MEDRAG_PATIENT_SALT=$(openssl rand -hex 32)
+```
+
+```bash
+medrag user add dr.khan --role clinician --name "Dr Khan"    # prompts for the password
+```
+
+Keep both secrets somewhere safe and reuse them: a new salt breaks the link between patients and their pseudonyms.
+Without demo mode the app refuses to start with the default secrets.
+
 ## Real data and evaluation
 
 ```bash
@@ -106,6 +123,14 @@ medrag kb import nice_ng138.pdf --title "NICE NG138 Pneumonia" --source "NICE, l
 
 ```bash
 medrag data iu-xray --n 150    # real chest X-rays + radiologist reports into var/datasets/iu_xray
+```
+
+```bash
+medrag train-heads             # optional: retrain and re-test the image classifiers (downloads about 8 GB)
+```
+
+```bash
+MEDRAG_MODE=real MEDRAG_VISION=specialist medrag eval-vision    # image reading alone, all 150 studies, about a minute
 ```
 
 ```bash
@@ -148,10 +173,17 @@ the same code base still imports and tests on a CPU-only machine.
 
 * Offline harness, retrieval on two gold sets, synthetic-image ablations and the real-mode pilot on real chest X-rays
   are in [docs/results/](docs/results/README.md).
-* **Real-mode pilot** (Qwen2.5-VL-3B on CPU, 12 IU X-ray studies): ungrounded-claim rate **0.28** for the full system
-  vs **0.38** single-pass vs **1.00** without retrieval, so grounding and self-verification work as designed. Finding F1
-  is low (0.11) because the small CPU vision model over-calls findings; the release gate correctly blocks this
-  configuration. The thesis run should use the 7B model on GPU.
+* **Real mode, 20 real chest X-rays, CPU**: finding F1 **0.41**, ungrounded-claim rate **0.17**. The grounding release gate
+  (0.10 or less) **fails**: four drafts about atelectasis contain claims that the knowledge base does not support. The
+  retrieval gate passes.
+* **Comparison of variants** (same studies, before the knowledge base grew from 31 to 46 articles): ungrounded rate 0.07 for
+  the full system, 0.10 single-pass, 0.85 without retrieval. See [docs/results](docs/results/README.md).
+* **Image reading** on all 150 real chest X-rays: F1 0.44, normal/abnormal accuracy 0.79 (always "normal": 0.71).
+  Held-out test AUROC: diabetic retinopathy 0.97 (0.87 and 0.90 on two other
+  collections), glaucoma 0.91, macular degeneration 0.93, breast carcinoma 0.79, colorectal carcinoma 0.99.
+* All data sources, licences and remaining gaps: [docs/DATA.md](docs/DATA.md).
+* These are small technical evaluations, not clinical results. "Verified" means that a draft is grounded in its sources,
+  not that it is correct. The thesis run should use the 7B model on a GPU with all 150 studies.
 * Slides: [docs/MedRAG_Process.pptx](docs/MedRAG_Process.pptx). Full file-by-file documentation:
   [docs/MedRAG_Project_Documentation.pdf](docs/MedRAG_Project_Documentation.pdf).
 
@@ -170,3 +202,5 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/EVALUATION.md](docs/EVAL
   tested without a GPU. It is not a diagnostic model.
 * Offline evaluation figures validate the harness only. They are **not clinical results** (see docs/EVALUATION.md).
 * Change `MEDRAG_SECRET_KEY` and `MEDRAG_PATIENT_SALT`, and set `MEDRAG_SEED_DEMO=0`, outside of demos.
+* The classifiers do **not** assess pneumothorax, pulmonary nodules or tuberculosis reliably, and every report says so. See
+  [docs/results/image_reading.md](docs/results/image_reading.md) for the measured accuracy and limits of each one.

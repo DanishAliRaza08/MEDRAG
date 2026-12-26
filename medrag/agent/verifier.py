@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+from ..accel import fast_inference
 from ..textutils import content_terms
 from .generator import claim_support
 from .state import Claim, Draft, Verification
@@ -110,7 +111,8 @@ class NLIVerifier(Verifier):
         import numpy as np
 
         model = self._load()
-        logits = np.asarray(model.predict([(p, hypothesis) for p in premises]))
+        with fast_inference():
+            logits = np.asarray(model.predict([(p, hypothesis) for p in premises]))
         logits = logits.reshape(len(premises), -1)
         e = np.exp(logits - logits.max(axis=1, keepdims=True))
         probs = e / e.sum(axis=1, keepdims=True)

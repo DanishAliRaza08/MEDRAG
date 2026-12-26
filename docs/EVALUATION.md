@@ -29,7 +29,23 @@ Each variant can also be chosen per analysis in the workspace and the API (`vari
 ## Release gates
 
 These are fixed before the run, in `eval/runner.py:THRESHOLDS`: hybrid+rerank Recall@5 ≥ 0.80, and an
-ungrounded-claim rate ≤ 0.10 for the full system. CI runs them on every push.
+ungrounded-claim rate ≤ 0.10 for the full system. CI runs them on every push. If real X-rays are part of the run, the
+second gate uses them and not the synthetic cases.
+
+## Image reading
+
+`medrag train-heads` downloads the public datasets, trains the specialist heads and scores each once on its held-out
+split. `medrag eval-vision` scores image reading alone, without retrieval or drafting, on the IU X-ray cases;
+`MEDRAG_VISION=fused|specialist|vlm` selects the reader.
+
+| Modality | Data | Split | Head |
+|---|---|---|---|
+| X-ray | IU X-ray, report-derived labels | public train/test; training studies whose report occurs in the test split are removed | six findings |
+| Fundus | APTOS 2019 (every second image of 12 of 22 shards), REFUGE, RFMiD; IDRiD as external test | APTOS: 75/25 by image hash (the release has no patient IDs); REFUGE: official test split | diabetic retinopathy; glaucoma; macular degeneration |
+| Histopathology | BreaKHis (every second image); NCT-CRC-HE | 65/35 by patient within each class; CRC-VAL-HE comes from other patients | breast carcinoma; colorectal carcinoma |
+| X-ray, second source | NIH ChestX-ray14, Shenzhen, Montgomery | official NIH split; Montgomery is another hospital | pneumothorax, nodule, tuberculosis (none reliable enough to ship) |
+
+Regularisation and decision thresholds come from 5-fold cross-validation inside the training split.
 
 ## Interpreting offline numbers
 
@@ -45,7 +61,7 @@ validates the harness and is far too small and easy for research claims.
 | Set | Corpus | Queries | Labels |
 |---|---|---|---|
 | `retrieval_gold.json` | sample corpus only | 26 | complete (every relevant document listed) |
-| `retrieval_gold_pmc.json` | full corpus incl. PubMed Central | 31 paraphrased questions | developer-annotated; each answer verified to occur in its article; needs clinician validation |
+| `retrieval_gold_pmc.json` | full corpus incl. PubMed Central | 46 paraphrased questions | developer-annotated; each answer verified to occur in its article; needs clinician validation |
 
 ## Real chest X-rays (IU X-ray)
 
@@ -58,6 +74,8 @@ The same labeller reads the **findings and impression** of each generated draft.
 
 * **Precision / recall / F1** (micro, over the six findings): clinical efficacy of the draft.
 * **Normal/abnormal accuracy**: whether the draft and the radiologist agree that the study is normal.
+* **Claims supported / total** per draft and the **verified rate**: a low ungrounded rate only counts if the draft still
+  says something.
 * **Ungrounded-claim rate**, **report similarity**, **iterations**, **latency**, and **errors** (cases where a
   model call failed; the agent then degrades to `needs_review`).
 
