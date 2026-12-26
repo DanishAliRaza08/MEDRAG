@@ -14,6 +14,7 @@ import re
 from dataclasses import asdict
 
 from .agent import AgentConfig, MedRAGAgent
+from .agent.graph import build_vision_model
 from .config import Settings, get_settings
 from .deid import age_band, deidentify_image, pseudonymize, scrub_text
 from .imaging.encoder import BiomedCLIPEncoder, CaseIndex, ThumbnailEncoder
@@ -37,6 +38,7 @@ class NotFound(LookupError):
 class MedRAGService:
     def __init__(self, settings: Settings | None = None, db: Database | None = None):
         self.s = settings or get_settings()
+        self.s.check_secrets()
         self.s.data_dir.mkdir(parents=True, exist_ok=True)
         self.db = db or Database(self.s.db_path)
         self.objects = ObjectStore(self.s.object_dir)
@@ -45,7 +47,8 @@ class MedRAGService:
         self.pipeline = self._load_or_build_index()
         encoder = ThumbnailEncoder() if self.s.offline else BiomedCLIPEncoder(self.s.image_encoder)
         self.cases = CaseIndex(encoder)
-        self.agent = MedRAGAgent(self.pipeline, self.s, case_index=self.cases)
+        self.agent = MedRAGAgent(self.pipeline, self.s, vlm=build_vision_model(self.s, encoder),
+                                 case_index=self.cases)
         self._rebuild_case_index()
         if self.s.seed_demo and self.db.count_users() == 0:
             self.seed_users()

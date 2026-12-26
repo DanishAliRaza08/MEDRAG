@@ -29,6 +29,7 @@ graph = ["langgraph>=0.2"]
 real = [
   "sentence-transformers>=3.0",
   "open_clip_torch>=2.24",
+  "torchxrayvision>=1.3",
   "torch>=2.2",
   "qdrant-client>=1.9",
   "pytesseract>=0.3.10",
@@ -36,7 +37,7 @@ real = [
 # Local OpenAI-compatible model server (medrag llm-server) for running real mode without vLLM / a GPU.
 llm = ["torch>=2.2", "transformers>=4.49", "accelerate>=0.30", "pillow>=10.0"]
 # Evaluation datasets (medrag data iu-xray) and the PubMed Central builder.
-data = ["huggingface_hub>=0.23", "pyarrow>=15"]
+data = ["huggingface_hub>=0.23", "pyarrow>=15", "scikit-learn>=1.4"]
 
 [project.scripts]
 medrag = "medrag.cli:main"
@@ -45,7 +46,7 @@ medrag = "medrag.cli:main"
 include = ["medrag*"]
 
 [tool.setuptools.package-data]
-medrag = ["web/*"]
+medrag = ["web/*", "imaging/heads/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

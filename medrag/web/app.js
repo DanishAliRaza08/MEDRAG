@@ -49,6 +49,11 @@ async function boot() {
   loadSamples(); loadPatients(); loadStudies();
 }
 function showLogin() {
+  fetch("/api/health").then((r) => r.json()).then((h) => {
+    $("#demo-hint").classList.toggle("hidden", !h.demo);
+    const f = $("#login-form");
+    if (h.demo && !f.username.value) { f.username.value = "clinician"; f.password.value = "clinician123"; }
+  }).catch(() => {});
   $("#login-view").classList.remove("hidden"); $("#hdr-right").classList.add("hidden");
   ["workspace", "search", "audit"].forEach((v) => $(`#${v}-view`).classList.add("hidden"));
 }

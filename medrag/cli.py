@@ -69,6 +69,50 @@ def cmd_data(a):
     prepare_iu_xray(Path(a.out), n=a.n)
 
 
+def cmd_train_heads(a):
+    from .imaging.train_heads import run
+
+    print(json.dumps(run(a.modalities.split(","), Path(a.cache), Path(a.out)), indent=2))
+
+
+def cmd_eval_vision(a):
+    from .agent.graph import build_vision_model
+    from .eval.runner import evaluate_vision
+
+    res = evaluate_vision(build_vision_model(get_settings()), Path(a.real_xray), a.n)
+    if a.out:
+        Path(a.out).write_text(json.dumps(res, indent=2) + "\n")
+
+
+def cmd_user(a):
+    """Manage accounts. The password is prompted for (or read from stdin), never passed as an argument."""
+    import getpass
+
+    from .storage import Database
+
+    s = get_settings()
+    db = Database(s.db_path)
+    if a.user_cmd == "list":
+        for u in db.list_users():
+            print(f"{u['username']:20} {u['role']:10} {u['full_name']}")
+        return
+    exists = db.get_user(a.username) is not None
+    if exists != (a.user_cmd != "add"):
+        sys.exit(f"user {a.username!r} " + ("already exists" if exists else "does not exist"))
+    if a.user_cmd == "delete":
+        db.delete_user(a.username)
+    else:
+        pw = getpass.getpass("Password: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+        if len(pw) < 10:
+            sys.exit("the password must have at least 10 characters")
+        if a.user_cmd == "add":
+            db.create_user(a.username, pw, a.role, a.name or a.username)
+        else:
+            db.set_password(a.username, pw)
+    db.audit("cli", "system", f"user_{a.user_cmd}", a.username, {"role": a.role} if a.user_cmd == "add" else {})
+    print(f"user {a.username}: {a.user_cmd} done")
+
+
 def cmd_samples(a):
     from .imaging import synthetic
 
@@ -160,6 +204,26 @@ def main(argv=None):
     p.add_argument("--out", default=str(ROOT_DIR / "var" / "datasets" / "iu_xray"))
     p.add_argument("--n", type=int, default=150)
     p.set_defaults(fn=cmd_data)
+    p = sub.add_parser("train-heads", help="train and test the specialist image classifiers on public datasets")
+    p.add_argument("--modalities", default="xray,fundus,histopathology")
+    p.add_argument("--cache", default=str(ROOT_DIR / "var" / "heads_cache"), help="folder for extracted features")
+    p.add_argument("--out", default=str(ROOT_DIR / "medrag" / "imaging" / "heads"))
+    p.set_defaults(fn=cmd_train_heads)
+    p = sub.add_parser("eval-vision", help="score image reading alone on real X-rays (MEDRAG_VISION selects the model)")
+    p.add_argument("--real-xray", default=str(ROOT_DIR / "var" / "datasets" / "iu_xray"))
+    p.add_argument("--n", type=int)
+    p.add_argument("--out")
+    p.set_defaults(fn=cmd_eval_vision)
+    p = sub.add_parser("user", help="manage accounts (needed when MEDRAG_SEED_DEMO=0)")
+    us = p.add_subparsers(dest="user_cmd", required=True)
+    us.add_parser("list")
+    for name in ("add", "passwd", "delete"):
+        q = us.add_parser(name)
+        q.add_argument("username")
+        if name == "add":
+            q.add_argument("--role", required=True, choices=["clinician", "admin", "viewer"])
+            q.add_argument("--name", default="")
+    p.set_defaults(fn=cmd_user)
     p = sub.add_parser("samples", help="write synthetic sample images (with fake burned-in PHI)")
     p.add_argument("--out", default=str(ROOT_DIR / "data" / "samples"))
     p.set_defaults(fn=cmd_samples)

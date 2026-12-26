@@ -158,3 +158,55 @@ def test_model_failure_degrades_to_needs_review_never_verified(pipeline, kw):
     st = MedRAGAgent(pipeline, S, **kw).run("review", modality="xray", image_png=png())
     assert st.status == "needs_review" and st.errors
     assert "error" in nodes(st) and nodes(st)[-1] == "end"
+
+
+class FakeChat:
+    """Returns canned model outputs in order and records the prompts."""
+
+    served_model = "fake"
+
+    def __init__(self, *replies):
+        self.replies, self.prompts = list(replies), []
+
+    def chat(self, messages, max_tokens=0, temperature=0.0):
+        self.prompts.append(messages[-1]["content"])
+        return self.replies.pop(0)
+
+
+def test_revision_repairs_only_the_rejected_claims(pipeline):
+    """The critic's verdict is fed back: supported claims survive verbatim, rejected ones are rewritten."""
+    import json
+
+    from medrag.agent.generator import LLMGenerator
+
+    probe = MedRAGAgent(pipeline, S).run("review", modality="xray", image_png=png())
+    good = next(c for c in probe.draft.claims if c.citations)
+    first = {"summary": "s", "claims": [
+        {"text": good.text, "section": "impression", "citations": good.citations},
+        {"text": "The moon is made of cheese.", "section": "recommendations", "citations": [1], "concept": "cheese"}]}
+    fixed = {"claims": [{"text": good.text.upper(), "section": "impression", "citations": good.citations}]}  # duplicate
+    chat = FakeChat(json.dumps(first), json.dumps(fixed))
+    st = MedRAGAgent(pipeline, S, generator=LLMGenerator(chat)).run("review", modality="xray", image_png=png())
+    assert "moon is made of cheese" in chat.prompts[1] and good.text not in chat.prompts[1].split("Evidence:")[0]
+    assert [c.text for c in st.draft.claims if c.source != "image"] == [good.text]
+    assert st.status == "verified" and st.iterations == 2
+
+
+def test_revision_without_usable_output_keeps_the_claim_flagged(pipeline):
+    import json
+
+    from medrag.agent.generator import LLMGenerator
+
+    bad = json.dumps({"claims": [{"text": "The moon is made of cheese.", "citations": [1]}]})
+    chat = FakeChat(bad, *["not json"] * 4)
+    st = MedRAGAgent(pipeline, S, generator=LLMGenerator(chat)).run("review", modality="xray", image_png=png())
+    assert st.status == "needs_review" and st.verification.unsupported == 1
+
+
+def test_a_draft_without_evidence_claims_is_never_verified(pipeline):
+    class Silent(ExtractiveGenerator):
+        def draft(self, q, ev, findings, similar):
+            return Draft([Claim(f.text, "findings", [], f.concept, "image") for f in findings])
+
+    st = MedRAGAgent(pipeline, S, generator=Silent()).run("review", modality="xray", image_png=png())
+    assert st.verification.passed and st.status == "needs_review"

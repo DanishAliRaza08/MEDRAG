@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
-    MEDRAG_DATA_DIR=/data MEDRAG_KB_DIR=/app/data/knowledge_base
+    MEDRAG_DATA_DIR=/data MEDRAG_KB_DIR=/app/data/knowledge_base,/app/data/knowledge_base_pmc
 # Pass --build-arg EXTRAS=real to include the GPU/real-mode model dependencies.
 ARG EXTRAS=""
 

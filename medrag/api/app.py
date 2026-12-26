@@ -14,7 +14,7 @@ from .. import __version__
 from ..config import Settings, get_settings
 from ..reports.lifecycle import SignOffError
 from ..service import MODALITIES, MedRAGService, NotFound
-from .auth import PERMISSIONS, TokenError, issue_token, verify_token
+from .auth import PERMISSIONS, LoginThrottle, TokenError, issue_token, verify_token
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 MAX_UPLOAD = 20 * 1024 * 1024
@@ -67,6 +67,7 @@ def create_app(settings: Settings | None = None, service: MedRAGService | None =
                   description="Agentic multimodal RAG for evidence-grounded clinical decision support. "
                               "Drafts require clinician sign-off.")
     app.state.service = svc
+    throttle = LoginThrottle()
 
     def current_user(authorization: str = Header("")) -> dict:
         if not authorization.lower().startswith("bearer "):
@@ -102,14 +103,19 @@ def create_app(settings: Settings | None = None, service: MedRAGService | None =
     @app.get("/api/health")
     def health():
         return {"status": "ok", "version": __version__, "mode": s.mode, "kb": svc.pipeline.stats()["chunks"],
-                "vlm": svc.agent.vlm.name, "generator": svc.agent.generator.name}
+                "vlm": svc.agent.vlm.name, "generator": svc.agent.generator.name,
+                "demo": s.seed_demo}
 
     @app.post("/api/auth/login")
     def login(body: LoginIn):
+        if wait := throttle.blocked(body.username):
+            raise HTTPException(429, f"too many failed sign-ins; try again in {wait} s", {"Retry-After": str(wait)})
         user = svc.db.authenticate(body.username, body.password)
         if not user:
+            throttle.failed(body.username)
             svc.db.audit(body.username[:64], "human", "login_failed", "auth", {})
             raise HTTPException(401, "invalid credentials")
+        throttle.reset(body.username)
         svc.db.audit(user["username"], "human", "login", "auth", {})
         return {"token": issue_token(user["username"], user["role"], s.secret_key, s.token_ttl_seconds),
                 "user": {"username": user["username"], "role": user["role"], "full_name": user["full_name"]}}
