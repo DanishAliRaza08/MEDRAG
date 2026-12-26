@@ -7,8 +7,8 @@
         "recall@3": 1.0,
         "recall@5": 1.0,
         "mrr": 0.9744,
-        "latency_mean_ms": 0.07,
-        "latency_p95_ms": 0.098,
+        "latency_mean_ms": 0.083,
+        "latency_p95_ms": 0.114,
         "queries": 26
       },
       "sparse": {
@@ -16,8 +16,8 @@
         "recall@3": 1.0,
         "recall@5": 1.0,
         "mrr": 1.0,
-        "latency_mean_ms": 0.015,
-        "latency_p95_ms": 0.026,
+        "latency_mean_ms": 0.02,
+        "latency_p95_ms": 0.047,
         "queries": 26
       },
       "hybrid": {
@@ -25,8 +25,8 @@
         "recall@3": 1.0,
         "recall@5": 1.0,
         "mrr": 0.9808,
-        "latency_mean_ms": 0.087,
-        "latency_p95_ms": 0.113,
+        "latency_mean_ms": 0.112,
+        "latency_p95_ms": 0.153,
         "queries": 26
       },
       "hybrid+rerank": {
@@ -34,79 +34,79 @@
         "recall@3": 1.0,
         "recall@5": 1.0,
         "mrr": 1.0,
-        "latency_mean_ms": 0.926,
-        "latency_p95_ms": 1.0,
+        "latency_mean_ms": 1.124,
+        "latency_p95_ms": 1.188,
         "queries": 26
       }
     },
     "pmc": {
       "dense": {
-        "recall@1": 0.6559,
-        "recall@3": 0.9462,
-        "recall@5": 0.9892,
-        "mrr": 0.8145,
-        "latency_mean_ms": 0.111,
-        "latency_p95_ms": 0.186,
-        "queries": 31
+        "recall@1": 0.6812,
+        "recall@3": 0.9203,
+        "recall@5": 0.9928,
+        "mrr": 0.8004,
+        "latency_mean_ms": 0.155,
+        "latency_p95_ms": 0.209,
+        "queries": 46
       },
       "sparse": {
-        "recall@1": 0.9462,
+        "recall@1": 0.8986,
         "recall@3": 1.0,
         "recall@5": 1.0,
-        "mrr": 0.9839,
-        "latency_mean_ms": 0.458,
-        "latency_p95_ms": 0.715,
-        "queries": 31
+        "mrr": 0.9565,
+        "latency_mean_ms": 0.842,
+        "latency_p95_ms": 1.216,
+        "queries": 46
       },
       "hybrid": {
-        "recall@1": 0.9462,
+        "recall@1": 0.7899,
         "recall@3": 1.0,
         "recall@5": 1.0,
-        "mrr": 0.9839,
-        "latency_mean_ms": 0.649,
-        "latency_p95_ms": 0.814,
-        "queries": 31
+        "mrr": 0.9022,
+        "latency_mean_ms": 1.218,
+        "latency_p95_ms": 1.515,
+        "queries": 46
       },
       "hybrid+rerank": {
-        "recall@1": 0.8817,
+        "recall@1": 0.8768,
         "recall@3": 1.0,
         "recall@5": 1.0,
-        "mrr": 0.9516,
-        "latency_mean_ms": 5.678,
-        "latency_p95_ms": 6.312,
-        "queries": 31
+        "mrr": 0.942,
+        "latency_mean_ms": 7.098,
+        "latency_p95_ms": 8.121,
+        "queries": 46
       }
     }
   },
   "clinical": {
     "full": {
       "hallucination_rate": 0.0,
-      "report_similarity": 0.5314,
+      "report_similarity": 0.5164,
       "finding_accuracy": 1.0,
       "verified_rate": 1.0,
       "mean_iterations": 1.071,
-      "latency_mean_ms": 43.09,
-      "latency_p95_ms": 80.93,
+      "latency_mean_ms": 48.45,
+      "latency_p95_ms": 88.56,
       "cases": 14
     },
     "single_pass": {
       "hallucination_rate": 0.0714,
-      "report_similarity": 0.5219,
+      "report_similarity": 0.5069,
       "finding_accuracy": 1.0,
       "verified_rate": 0.9286,
       "mean_iterations": 1.0,
-      "latency_mean_ms": 43.16,
-      "latency_p95_ms": 83.17,
+      "latency_mean_ms": 47.16,
+      "latency_p95_ms": 95.34,
       "cases": 14
     },
     "text_only": {
       "hallucination_rate": 0.0,
-      "report_similarity": 0.1561,
-      "finding_accuracy": 0.5714,
+      "report_similarity": 0.1154,
+      "finding_accuracy": 0.5,
       "verified_rate": 1.0,
       "mean_iterations": 1.0,
-      "latency_mean_ms": 30.14,
-      "latency_p95_ms": 57.4,
+      "latency_mean_ms": 30.91,
+      "latency_p95_ms": 66.53,
       "cases": 14
     },
     "no_retrieval": {
@@ -115,14 +115,14 @@
       "finding_accuracy": 0.8571,
       "verified_rate": 0.0,
       "mean_iterations": 1.0,
-      "latency_mean_ms": 27.1,
-      "latency_p95_ms": 63.51,
+      "latency_mean_ms": 31.91,
+      "latency_p95_ms": 75.57,
       "cases": 14
     }
   },
   "corpus": {
-    "documents": 46,
-    "chunks": 340,
+    "documents": 61,
+    "chunks": 497,
     "titles": null,
     "embedder": "HashingEmbedder",
     "reranker": "LexicalReranker"
@@ -132,7 +132,7 @@
     "reranker": "lexical (offline)",
     "vlm": "offline-heuristic-vlm",
     "generator": "offline-extractive",
-    "verifier": "Verifier"
+    "verifier": "Verifier/v2"
   },
   "gates": {
     "retrieval_recall_at_5 (pmc set)": {

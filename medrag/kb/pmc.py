@@ -61,6 +61,13 @@ PINNED: list[tuple[str, str, str]] = [
     ("10855371", "breast-pathology", "histopathology"), ("11313581", "breast-pathology", "histopathology"),
     ("12651393", "breast-pathology", "histopathology"),
     ("8448718", "colorectal-pathology", "histopathology"), ("10948573", "colorectal-pathology", "histopathology"),
+    # December 2026 additions: topics the first selection covered thinly or not at all
+    ("11130797", "effusion", "xray"), ("8394474", "heart-failure", "xray"), ("10604083", "heart-failure", "xray"),
+    ("9570811", "tuberculosis", "xray"), ("11164284", "nodule", "xray"), ("11037507", "atelectasis", "xray"),
+    ("8233768", "diabetic-retinopathy", "fundus"), ("8396962", "glaucoma", "fundus"), ("5428517", "amd", "fundus"),
+    ("10765224", "benign-breast", "histopathology"), ("13714129", "benign-breast", "histopathology"),
+    ("10107639", "breast-pathology", "histopathology"), ("8005396", "colorectal-pathology", "histopathology"),
+    ("8623219", "digital-pathology", "histopathology"), ("6768929", "ai-safety", "general"),
 ]
 
 REVIEW_WORDS = ("(review[title] OR guideline[title] OR guidelines[title] OR consensus[title] "

@@ -218,10 +218,11 @@ def to_markdown(results: dict) -> str:
              "they are **not** clinical results." if results["mode"] != "real" else "", "",
              f"Corpus: {results['corpus']['documents']} documents, {results['corpus']['chunks']} chunks "
              f"({results['corpus']['embedder']} + {results['corpus']['reranker']}).", ""]
-    names = {"sample": "Retrieval: sample corpus (26 queries, complete labels)",
-             "pmc": "Retrieval: full corpus incl. PubMed Central (31 developer-annotated queries)"}
+    names = {"sample": "Retrieval: sample corpus ({n} queries, complete labels)",
+             "pmc": "Retrieval: full corpus incl. PubMed Central ({n} developer-annotated queries)"}
     for set_name, table in results["retrieval"].items():
-        lines += [f"## {names.get(set_name, set_name)}", "",
+        n = next(iter(table.values()))["queries"]
+        lines += ["## " + names.get(set_name, set_name).replace("{n}", str(n)), "",
                   "| Strategy | Recall@1 | Recall@3 | Recall@5 | MRR | Mean ms | P95 ms |",
                   "|---|---|---|---|---|---|---|"]
         for k, v in table.items():

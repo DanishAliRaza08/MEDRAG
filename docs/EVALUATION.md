@@ -60,7 +60,7 @@ validates the harness and is far too small and easy for research claims.
 | Set | Corpus | Queries | Labels |
 |---|---|---|---|
 | `retrieval_gold.json` | sample corpus only | 26 | complete (every relevant document listed) |
-| `retrieval_gold_pmc.json` | full corpus incl. PubMed Central | 31 paraphrased questions | developer-annotated; each answer verified to occur in its article; needs clinician validation |
+| `retrieval_gold_pmc.json` | full corpus incl. PubMed Central | 46 paraphrased questions | developer-annotated; each answer verified to occur in its article; needs clinician validation |
 
 ## Real chest X-rays (IU X-ray)
 

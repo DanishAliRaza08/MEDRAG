@@ -25,7 +25,7 @@ report off, and that rule is enforced in code beneath the API.
 | Secured REST API with role-based access control (clinician / admin / viewer), sign-in throttling, account management (`medrag user`) | `medrag/api/` |
 | Clinical workspace web app (patients, studies, image viewer, assistant chat, draft report, sign-off, KB search, audit) | `medrag/web/` |
 | Evaluation: Recall@K, MRR, latency mean/P95, ungrounded-claim (hallucination) rate, report similarity, ablations (no-retrieval, single-pass, text-only), release gates | `medrag/eval/` |
-| **Real evidence**: 31 curated CC BY PubMed Central reviews and guidelines (with attribution), plus a PDF/TXT importer for licensed NICE/WHO/local guidelines | `data/knowledge_base_pmc/`, `medrag/kb/` |
+| **Real evidence**: 46 curated CC BY PubMed Central reviews and guidelines (with attribution), plus a PDF/TXT importer for licensed NICE/WHO/local guidelines | `data/knowledge_base_pmc/`, `medrag/kb/` |
 | **Real images**: Indiana University chest X-rays with radiologist reports, a CheXpert-style labeller with negation, and clinical-efficacy scoring (precision/recall/F1 per finding) | `medrag/datasets.py`, `medrag/eval/runner.py` |
 | **NLI verifier** (entailment/contradiction) for real mode; DICOM rendering and PS3.15 header de-identification | `agent/verifier.py`, `deid/dicom.py` |
 | **Real mode without a GPU**: built-in OpenAI-compatible server for Qwen2.5-VL | `medrag/llm_server.py` |
